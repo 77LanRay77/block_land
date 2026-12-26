@@ -1,0 +1,4 @@
+<!DOCTYPE html><meta charset="utf-8"><title>貼圖總覽</title><body style="margin:0;background:#25424a;color:#fff;font:11px sans-serif"><div id="g" style="display:flex;flex-wrap:wrap;gap:4px;padding:4px"></div>
+<script>const Core={};</script><script src="../js/core/blocks.js"></script><script>defineBlocks(Core)</script><script src="../js/core/noise.js"></script><script>defineNoise(Core)</script><script src="../js/textures.js"></script>
+<script>const t=performance.now(),r=Textures.build();document.title='貼圖 '+r.layers+' 張 '+(performance.now()-t|0)+'ms';const q=new URLSearchParams(location.search),z=+q.get('z')||92,from=+q.get('from')||0,to=+q.get('to')||999;
+Core.texNames.slice(from,to).forEach(n=>{const d=document.createElement('div');d.style.width=z+'px';const c=r.canvases[n];c.style.cssText='width:'+z+'px;height:'+z+'px;display:block';d.append(c,n);g.append(d)})</script>

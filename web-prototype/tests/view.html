@@ -1,0 +1,20 @@
+<!DOCTYPE html><meta charset="utf-8"><title>檢視</title><style>html,body{margin:0;height:100%;overflow:hidden;background:#123}canvas{width:100vw;height:100vh;display:block}pre{position:fixed;left:8px;top:8px;margin:0;color:#fff;font:12px monospace;text-shadow:0 1px 2px #000}</style><canvas id="c"></canvas><pre id="i"></pre>
+<script>const Core={};</script><script src="../js/core/blocks.js"></script><script src="../js/core/noise.js"></script><script src="../js/core/worldgen.js"></script><script src="../js/core/light.js"></script><script src="../js/core/mesher.js"></script><script src="../js/core/jobs.js"></script>
+<script>for(const f of [defineBlocks,defineNoise,defineWorldgen,defineLight,defineMesher])f(Core)</script>
+<script src="../js/textures.js"></script><script src="../js/shaders.js"></script><script src="../js/renderer.js"></script><script src="../js/world.js"></script>
+<script>
+const q=new URLSearchParams(location.search),cv=document.getElementById('c');
+const R=new Renderer(cv);R.setTextures(Textures.build());const pool=new JobPool(Core);
+const W=new World({seed:Core.seedFrom(q.get('seed')||'1'),pool,renderer:R});W.day=1;
+const sp=W.gen.findSpawn();const cam={x:+(q.get('x')||sp.x),y:0,z:+(q.get('z')||sp.z),yaw:+(q.get('yaw')||0),pitch:+(q.get('pitch')||-.1),fov:+(q.get('fov')||72)*Math.PI/180};
+const s=W.gen.sample(cam.x,cam.z,{});cam.y=q.get('y')?+q.get('y'):Math.max(s.h,Core.SEA)+(+(q.get('up')||12));
+let tod=+(q.get('t')||.2);const rd=+(q.get('rd')||10);const t0=performance.now();let doneAt=0,fc=0,ft=0,last=performance.now();
+window.V={cam,W,R,set(o){Object.assign(cam,o)},tod(v){tod=v}};
+function loop(){const now=performance.now();ft+=now-last;last=now;fc++;W.setCenter(cam.x,cam.z,rd);W.schedule();W.process(6);
+const d=devicePixelRatio;R.q.scale=1;R.resize(Math.round(innerWidth*Math.min(d,1.5)),Math.round(innerHeight*Math.min(d,1.5)));
+const env=computeEnv(tod);const l=W.light(Math.floor(cam.x),Math.floor(cam.y),Math.floor(cam.z));const k=Core.data.kind[W.get(Math.floor(cam.x),Math.floor(cam.y),Math.floor(cam.z))];
+R.render({cam,env,world:W,time:now/1000,fogEnd:rd*16-6,eyeSky:(l>>4)/15,fluid:k,fluidC:k===3?[.2,.5,.45]:k===2?[1.6,.4,.05]:env.ambS.map((v,i)=>v*[.10,.62,.72][i]),fluidD:k===2?.9:.055,exposure:+(q.get('ex')||.82)});
+let r=0;for(const c of W.chunks.values())if(c.state===4)r++;if(!doneAt&&r&&!pool.workers.some(w=>w.busy)&&!W.ready.length)doneAt=now-t0;
+if(fc%20===0){document.getElementById('i').textContent=(doneAt?'READY ':'')+`${(1000*fc/ft).toFixed(0)}fps chunks ${r} load ${doneAt|0}ms draws ${R.stat.draws} quads ${(R.stat.quads/1000)|0}k ${Core.BIOMES[W.biome(Math.floor(cam.x),Math.floor(cam.z))].name} ${cam.x|0},${cam.y|0},${cam.z|0} ${R.w}x${R.h} ms${R.samples}`;fc=0;ft=0;}
+requestAnimationFrame(loop);}loop();
+</script>
