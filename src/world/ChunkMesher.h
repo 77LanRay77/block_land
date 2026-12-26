@@ -45,6 +45,7 @@ class ChunkMesher {
   void crossQuads(Stream& s, int i, int x, int y, int z, int layer, int sway, int glow, int tint, double w, double h, double ox, double oz, double y0);
   void fluid(int i, int x, int y, int z, BlockId id);
   void fence(int i, int x, int y, int z, BlockId id);
+  void wire(int i, int x, int y, int z, BlockId id);
   int ownLight(int i) const;
   int fluidHeight(int i, int kind, int dx, int dz) const;
   int fluidDepth(int i, int kind) const;

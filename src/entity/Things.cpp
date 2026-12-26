@@ -119,7 +119,12 @@ void Arrow::update(double dt) {
   const auto wall = level_.physics().raycast(body_.pos, dir, travel + .1);
   const auto mob = level_.entities().pick(body_.pos, dir, wall ? wall->distance : travel + .1, .12, [](const Entity& e) { return dynamic_cast<const Mob*>(&e) != nullptr; });
   if (mob) {
-    static_cast<Mob*>(mob->entity)->hurt({damage_ * std::min(1.3, speed / 26), DamageCause::Arrow, Vec3{dir.x, 0, dir.z} * .7});
+    static_cast<Mob*>(mob->entity)->hurt({damage_ * std::min(1.3, speed / 26), stray_ ? DamageCause::Trap : DamageCause::Arrow, Vec3{dir.x, 0, dir.z} * .7});
+    level_.audio().playAt(Sound::ArrowHit, body_.pos);
+    return remove();
+  }
+  if (Player& p = level_.player(); stray_ && p.alive() && p.hitBy(body_.pos, dir, wall ? wall->distance : travel + .1, .1)) {
+    p.hurt({damage_ * std::min(1.3, speed / 26), DamageCause::Trap, Vec3{dir.x, 0, dir.z} * .7});
     level_.audio().playAt(Sound::ArrowHit, body_.pos);
     return remove();
   }
@@ -449,7 +454,8 @@ Bobber::Bobber(Level& level, const Vec3& pos, const Vec3& velocity) : Entity(lev
 
 void Bobber::update(double dt) {
   Player& p = level_.player();
-  const bool holdingRod = p.held() && dynamic_cast<const FishingRodItem*>(p.held().item);
+  auto isRod = [](const ItemStack& s) { return s && dynamic_cast<const FishingRodItem*>(s.item); };
+  const bool holdingRod = isRod(p.held()) || isRod(p.held(Hand::Off));
   if (!p.alive() || !holdingRod || horizontalDistanceTo(p.pos()) > 20 || p.bobber() != this) {
     if (p.bobber() == this) p.setBobber(nullptr);
     return remove();

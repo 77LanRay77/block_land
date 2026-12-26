@@ -2,7 +2,6 @@
 
 namespace fy {
 
-using Instrument = SoundBank::Instrument;
 
 void Composer::setMood(MusicMood mood) {
   if (mood == next_) return;

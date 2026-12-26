@@ -7,19 +7,23 @@
 
 namespace fy {
 
+std::optional<RayHit> Player::aimWith(const ItemStack& stack) const {
+  const bool fluids = stack && stack.item->aimsAtFluids() && eyeFluid_ == Fluid::None;  // 竹筒和竹筏要能指著水面
+  return level_.physics().raycast(eye(), look(), reach(), fluids);
+}
+
 void Player::updateTarget() {
-  const double reach = building() ? 6 : 4.8;
-  const Vec3 from = eye(), dir = look();
-  const bool fluids = held() && held().item->aimsAtFluids() && eyeFluid_ == Fluid::None;
-  target_ = level_.physics().raycast(from, dir, reach, fluids);
-  const auto hit = level_.entities().pick(from, dir, target_ ? target_->distance : reach, .08, [this](const Entity& e) { return e.targetable() && &e != vehicle_; });
+  target_ = aimWith(held());
+  const auto hit = level_.entities().pick(eye(), look(), target_ ? target_->distance : reach(), .08, [this](const Entity& e) { return e.targetable() && &e != vehicle_; });
   // 生物要靠近一點才碰得到；竹筏與背簍和方塊一樣遠
   const bool reachable = hit && (hit->distance < 4.2 || !dynamic_cast<const LivingEntity*>(hit->entity));
   targetEntity_ = reachable ? hit->entity : nullptr;
 }
 
-void Player::swing() {
-  if (swing_ <= 0 || swing_ > .5) swing_ = .001;
+void Player::swing(Hand hand) {
+  if (swing_ > 0 && swing_ <= .5 && swingHand_ == hand) return;
+  swing_ = .001;
+  swingHand_ = hand;
 }
 
 void Player::updateActions(double dt) {
@@ -40,6 +44,7 @@ void Player::updateActions(double dt) {
     }
   }
   if (input_.pick) pickTarget();
+  if (input_.swapHands) swapHands();
 
   if (action_ != Action::None) {
     stopDigging();
@@ -122,41 +127,58 @@ void Player::dig(double dt) {
 
 // ───────────────────────── 使用 ─────────────────────────
 
+template <class F> bool Player::withEitherHand(F&& act) {
+  for (const Hand hand : {Hand::Main, Hand::Off}) {
+    hand_ = hand;
+    if (!act()) continue;
+    if (action_ != Action::None) return true;  // 開始吃東西或拉弓，做完之前都用這隻手
+    swing(hand);
+    hand_ = Hand::Main;
+    return true;
+  }
+  hand_ = Hand::Main;
+  return false;
+}
+
 void Player::useHeld() {
   useWait_ = .22;
-  if (input_.usePressed && targetEntity_ && targetEntity_->onUse(*this)) return swing();
+  if (input_.usePressed && withEitherHand([this] { return targetEntity_ && targetEntity_->onUse(*this); })) return;
   if (input_.usePressed && target_ && !crouching_) {
     const Block& b = level_.world().blockAt(target_->pos);
     if (b.usable() && b.onUse({level_.world(), target_->pos, level_})) return swing();
   }
-  if (!held()) return;
-  if (held().item->use({level_, *this, target_}) && action_ == Action::None) swing();
+  withEitherHand([this] {
+    const ItemStack& stack = inUse();
+    return stack && stack.item->use({level_, *this, hand_ == Hand::Main ? target_ : aimWith(stack)});
+  });
+}
+
+void Player::begin(Action action) {
+  action_ = action;
+  actionTime_ = munch_ = 0;
+  actionItem_ = inUse().item;
+}
+
+void Player::cancelAction() {
+  action_ = Action::None;
+  hand_ = Hand::Main;
 }
 
 void Player::startEating() {
-  if (action_ != Action::None) return;
-  action_ = Action::Eat;
-  actionTime_ = munch_ = 0;
-  actionItem_ = held().item;
+  if (action_ == Action::None) begin(Action::Eat);
 }
 
 void Player::startDrawingBow() {
   if (action_ != Action::None) return;
-  action_ = Action::Draw;
-  actionTime_ = 0;
-  actionItem_ = held().item;
+  begin(Action::Draw);
   level_.audio().playAt(Sound::BowDraw, eye(), {.6});
 }
 
 void Player::continueAction(double dt) {
-  if (held().item != actionItem_) {
-    action_ = Action::None;
-    return;
-  }
+  if (inUse().item != actionItem_) return cancelAction();
   if (!input_.use) {  // 放開右鍵
-    const Action finished = std::exchange(action_, Action::None);
-    if (finished == Action::Draw && actionTime_ > .15) shootArrow(std::min(1.0, actionTime_ / kDrawSeconds));
-    return;
+    if (action_ == Action::Draw && actionTime_ > .15) shootArrow(std::min(1.0, actionTime_ / kDrawSeconds));
+    return cancelAction();
   }
   actionTime_ += dt;
   if (action_ != Action::Eat) return;
@@ -164,7 +186,7 @@ void Player::continueAction(double dt) {
   if (munch_ <= 0) {
     munch_ = .24;
     level_.audio().playAt(Sound::Eat, eye(), {.6, level_.random().range(.9, 1.1)});
-    const auto& boxes = held().item->model();
+    const auto& boxes = inUse().item->model();
     if (!boxes.empty()) {
       Random& r = level_.particles().random();
       for (int i = 0; i < 4; i++) {
@@ -182,21 +204,22 @@ void Player::continueAction(double dt) {
     }
   }
   if (actionTime_ < kEatSeconds) return;
-  action_ = Action::None;
   useWait_ = .3;
-  if (const Nutrition* n = held().item->nutrition()) nourish(*n);
-  level_.report({GameEvent::Type::Ate, held().item->key()});
+  const Item& eaten = *inUse().item;
+  if (const Nutrition* n = eaten.nutrition()) nourish(*n);
+  level_.report({GameEvent::Type::Ate, eaten.key()});
   consumeHeld();
+  cancelAction();
 }
 
 void Player::shootArrow(double pull) {
   const Item& arrow = ItemRegistry::get()["arrow"];
-  if (!building() && !inventory_.remove(arrow, 1)) return;
+  if (!building() && !spend(arrow, 1)) return;
   const Vec3 dir = look();
   level_.entities().spawn<Arrow>(eye() - Vec3{0, .1, 0} + dir * .4, dir * (12 + 24 * pull) + Vec3{velocity_.x, 0, velocity_.z} * .5, 3 + 4 * pull);
   level_.audio().playAt(Sound::BowShoot, eye(), {.5 + pull * .5, .9 + pull * .2});
   wearHeld();
-  swing();
+  swing(hand_);
 }
 
 void Player::pickTarget() {

@@ -65,6 +65,7 @@ class Entity {
   bool removed() const { return removed_; }
   void remove() { removed_ = true; }
   void push(const Vec3& dv) { velocity_ += dv; }
+  void shove(const Vec3& distance);  // 被活塞推著走
   double distanceTo(const Vec3& p) const { return (p - body_.pos).length(); }
   double horizontalDistanceTo(const Vec3& p) const { return (p - body_.pos).horizontalLength(); }
 
@@ -105,7 +106,7 @@ class Entity {
 
 // ───────────────────────── 有生命的實體 ─────────────────────────
 
-enum class DamageCause : u8 { Attack, Pick, Arrow, Fall, Drown, Lava, Hunger, Blast, Light, Wraith, Crab, Wisp, Boar, Bear, Void };
+enum class DamageCause : u8 { Attack, Pick, Arrow, Fall, Drown, Lava, Hunger, Blast, Light, Wraith, Crab, Wisp, Boar, Bear, Trap, Void };
 
 struct Damage {
   double amount = 1;

@@ -19,6 +19,7 @@ const PainterBook& painters() {
     addTerrainPainters(b);
     addPlantPainters(b);
     addBuildingPainters(b);
+    addSignalPainters(b);
     return b;
   }();
   return book;

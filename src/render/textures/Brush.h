@@ -77,5 +77,6 @@ using PainterBook = std::unordered_map<std::string, Painter>;
 void addTerrainPainters(PainterBook& book);   // 地表、岩石、礦石
 void addPlantPainters(PainterBook& book);     // 樹木、花草、水中生物
 void addBuildingPainters(PainterBook& book);  // 建材與設施
+void addSignalPainters(PainterBook& book);    // 硃砂與機關（會借用建材的木紋，要最後加入）
 
 }  // namespace fy

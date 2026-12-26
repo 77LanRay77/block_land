@@ -45,6 +45,12 @@ void KilnEntity::update(World& world, BlockPos pos, double seconds) {
   if (const auto* kiln = dynamic_cast<const KilnBlock*>(&world.blockAt(pos)); kiln && kiln->lit() != burning()) world.set(pos, kiln->withLit(burning()), false);
 }
 
+bool KilnEntity::insert(const ItemStack& one) {
+  const Slot slot = RecipeBook::get().smelt(*one.item) ? Input : Fuel;
+  if (slot == Fuel && one.item->fuelSeconds() <= 0) return false;
+  return items_.add(one, slot, slot + 1) == 0;
+}
+
 void KilnEntity::save(ByteWriter& out) const {
   items_.save(out);
   out.put(burn_);

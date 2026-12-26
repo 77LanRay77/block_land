@@ -1,4 +1,4 @@
-// 方嶼 — 木箱與陶窯的內容
+// 方嶼 — 木箱、發射器與陶窯的內容
 #pragma once
 
 #include "item/Inventory.h"
@@ -6,17 +6,30 @@
 
 namespace fy {
 
-class ChestEntity : public BlockEntity {
+// 單純用來放東西的設施
+class StorageEntity : public BlockEntity {
  public:
-  static constexpr int kSlots = 24;
-  Kind kind() const override { return Kind::Chest; }
+  explicit StorageEntity(int slots) : items_(slots) {}
   std::vector<ItemStack> contents() const override { return items_.stacks(); }
+  bool insert(const ItemStack& one) override { return items_.add(one) == 0; }
   void save(ByteWriter& out) const override { items_.save(out); }
   void load(ByteReader& in) override { items_.load(in); }
   Inventory& items() { return items_; }
 
  private:
-  Inventory items_{kSlots};
+  Inventory items_;
+};
+
+class ChestEntity : public StorageEntity {
+ public:
+  ChestEntity() : StorageEntity(24) {}
+  Kind kind() const override { return Kind::Chest; }
+};
+
+class DispenserEntity : public StorageEntity {
+ public:
+  DispenserEntity() : StorageEntity(9) {}
+  Kind kind() const override { return Kind::Dispenser; }
 };
 
 // 陶窯：放入燃料與材料，隨時間燒出成品
@@ -28,6 +41,7 @@ class KilnEntity : public BlockEntity {
   Kind kind() const override { return Kind::Kiln; }
   void update(World& world, BlockPos pos, double seconds) override;
   std::vector<ItemStack> contents() const override { return items_.stacks(); }
+  bool insert(const ItemStack& one) override;  // 自己分辨是材料還是燃料
   void save(ByteWriter& out) const override;
   void load(ByteReader& in) override;
 

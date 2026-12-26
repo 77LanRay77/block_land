@@ -13,6 +13,7 @@
 #include "world/BlockEntity.h"
 #include "world/Chunk.h"
 #include "world/Lighting.h"
+#include "world/Signal.h"
 
 namespace fy {
 
@@ -24,6 +25,23 @@ class WorldListener {
   virtual void onBlockFalling(BlockPos, BlockId) {}
   virtual void onFizz(BlockPos) {}  // 水火相遇
   virtual void onBlockEntityRemoved(BlockPos, BlockEntity&) {}
+  // ── 機關 ──
+  virtual void onSwitched(BlockPos, bool /*on*/) {}         // 拉桿、按鈕、壓力板被扳動
+  virtual void onDoorMoved(BlockPos, bool /*open*/) {}
+  virtual void onPistonMoved(BlockPos, bool /*out*/) {}
+  virtual void onPowered(BlockPos, const Block&) {}         // 有機關因為訊號而動了起來
+  virtual void onTriggered(BlockPos, const Block&) {}       // 發射器、音磚、爆竹筒：實際效果由關卡決定
+  virtual bool isSteppedOn(BlockPos, bool /*livingOnly*/) { return false; }
+};
+
+// 活塞正在推動的方塊
+struct Slide {
+  BlockPos to;
+  int face;         // 往哪一面移動
+  BlockId shown;    // 途中的樣子
+  BlockId placed;   // 到了之後放下什麼
+  bool shoves;      // 會不會把擋路的生物推開；縮回來的活塞頭不會
+  i64 since;
 };
 
 struct ChunkPosHash {
@@ -61,7 +79,8 @@ class World {
   // ── 寫入 ──
   bool set(BlockPos p, BlockId id, bool notify = true);
   void breakNaturally(BlockPos p);  // 失去支撐等自然破壞
-  void schedule(BlockPos p, int ticks);
+  void schedule(BlockPos p, int ticks);  // 同一個位置一次只排一件事
+  void recheck(BlockPos p) { updates_.push_back(p); }  // 下一輪更新時重新看一次四周
   std::vector<BlockPos> explode(const Vec3& center, double radius);  // 回傳被引爆的爆竹筒
 
   // ── 方塊實體 ──
@@ -70,9 +89,19 @@ class World {
   const auto& blockEntities() const { return entities_; }
   void updateEntities(double seconds);
 
+  // ── 機關 ──
+  WireNetwork& wires() { return wires_; }
+  void slide(BlockPos to, int face, BlockId id);                                // 方塊往前移一格，途中占住目的地
+  void slideHome(BlockPos piston, int face, BlockId head, BlockId retracted);  // 活塞頭縮回底座
+  const std::vector<Slide>& slides() const { return slides_; }
+  const Slide* slideAt(BlockPos to) const;
+  double progressOf(const Slide& m) const { return std::min(1.0, (static_cast<double>(now_ - m.since) + partialTick) / kSlideTicks); }
+  void wakeSignals(ChunkPos p);  // 區塊就緒時呼叫：計時不會存檔，讓附近的機關重新看一次四周
+
   // ── 時間：每秒 20 次 ──
   void tick(const Vec3& center);
-  double daylight = 1;  // 0–1，影響植物成長
+  double daylight = 1;     // 0–1，影響植物成長
+  double partialTick = 0;  // 離下一刻還有多久（0–1），讓活塞在兩刻之間也平順
 
   // ── 區塊（由 ChunkStreamer 與存檔使用） ──
   Chunk* chunk(int cx, int cz) const;
@@ -84,8 +113,16 @@ class World {
   std::unordered_map<ChunkPos, ChunkEdits, ChunkPosHash>& edits() { return edits_; }
 
  private:
+  static constexpr int kSlideTicks = 3;
+  struct Errand {
+    BlockPos pos;
+    BlockId group;  // 排程當時是哪一種方塊；換成別種之後就作廢
+  };
+
   void markDirty(int x, int y, int z, bool urgent);
-  void notifyAround(BlockPos p);
+  void notifyAround(BlockPos p, bool signal);
+  void beginSlide(const Slide& m);
+  void finishSlides();
   void flushUpdates();
   void runScheduled();
   void decayLeaves();
@@ -107,8 +144,10 @@ class World {
   i64 now_ = 0;
   u64 nextTicket_ = 1;
   std::vector<BlockPos> updates_;
-  std::map<i64, std::vector<BlockPos>> scheduled_;
-  std::unordered_set<BlockPos, BlockPosHash> scheduledSet_;
+  std::map<i64, std::vector<Errand>> scheduled_;
+  std::unordered_map<BlockPos, BlockId, BlockPosHash> pending_;  // 已經排了事情的位置
+  WireNetwork wires_;
+  std::vector<Slide> slides_;
   std::vector<BlockPos> decaying_;
   std::unordered_set<BlockPos, BlockPosHash> decayingSet_;
 };

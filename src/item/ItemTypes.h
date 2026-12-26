@@ -11,9 +11,20 @@ class BlockItem : public Item {
   BlockId block() const override { return block_; }
   int glow() const override { return blockOf(block_).props().emission; }
   bool use(const ItemUse&) const override;
+  bool launch(const ItemLaunch&) const override;  // 爆竹筒會點燃
 
  private:
   BlockId block_;
+};
+
+// 有自己的造型，放下後才變成方塊（硃砂）
+class DustItem : public Item {
+ public:
+  DustItem(ItemInfo info, BlockId placed) : Item(std::move(info)), placed_(placed) {}
+  bool use(const ItemUse&) const override;
+
+ private:
+  BlockId placed_;
 };
 
 // 種在耕地上的種子
@@ -69,6 +80,12 @@ class BowItem : public Item {
   bool use(const ItemUse&) const override;  // 按住拉弓，放開射出
 };
 
+class ArrowItem : public Item {
+ public:
+  using Item::Item;
+  bool launch(const ItemLaunch&) const override;
+};
+
 class FishingRodItem : public Item {
  public:
   using Item::Item;
@@ -81,12 +98,14 @@ class TubeItem : public Item {  // 空竹筒
   using Item::Item;
   bool aimsAtFluids() const override { return true; }
   bool use(const ItemUse&) const override;
+  bool launch(const ItemLaunch&) const override;
 };
 
 class WaterTubeItem : public Item {
  public:
   using Item::Item;
   bool use(const ItemUse&) const override;
+  bool launch(const ItemLaunch&) const override;
 };
 
 class SkyLanternItem : public Item {
@@ -94,12 +113,14 @@ class SkyLanternItem : public Item {
   using Item::Item;
   int glow() const override { return 11; }
   bool use(const ItemUse&) const override;
+  bool launch(const ItemLaunch&) const override;
 };
 
 class FireworkItem : public Item {
  public:
   using Item::Item;
   bool use(const ItemUse&) const override;
+  bool launch(const ItemLaunch&) const override;
 };
 
 class RaftItem : public Item {

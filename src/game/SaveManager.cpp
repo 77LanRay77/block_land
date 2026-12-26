@@ -12,7 +12,6 @@ namespace fs = std::filesystem;
 
 namespace {
 constexpr u32 kMagic = 0x56535946;  // "FYSV"
-constexpr u32 kVersion = 1;
 constexpr std::size_t kHeaderBytes = 4096;  // 列出世界時只讀檔案開頭
 
 i64 now() { return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count(); }
@@ -29,8 +28,9 @@ std::string SaveManager::newId() const {
 
 WorldInfo SaveManager::readHeader(ByteReader& in) {
   if (in.get<u32>() != kMagic) throw std::runtime_error("這不是方嶼的存檔");
-  if (in.get<u32>() > kVersion) throw std::runtime_error("這個存檔來自較新的版本");
   WorldInfo w;
+  w.version = in.get<u32>();
+  if (w.version > Level::kSaveVersion) throw std::runtime_error("這個存檔來自較新的版本");
   w.config.name = in.text();
   w.config.seed = in.get<u32>();
   w.config.building = in.get<u8>() != 0;
@@ -44,7 +44,7 @@ WorldInfo SaveManager::readHeader(ByteReader& in) {
 void SaveManager::save(const std::string& id, const Level& level) {
   ByteWriter out;
   out.put(kMagic);
-  out.put(kVersion);
+  out.put(Level::kSaveVersion);
   const LevelConfig& c = level.config();
   out.put(c.name);
   out.put(c.seed);
@@ -85,8 +85,9 @@ WorldInfo SaveManager::info(const std::string& id) const {
 
 std::unique_ptr<Level> SaveManager::open(const std::string& id, const MakeLevel& make) const {
   return withData(id, SIZE_MAX, [&](ByteReader& in) {
-    auto level = make(readHeader(in).config);
-    level->load(in);
+    const WorldInfo world = readHeader(in);
+    auto level = make(world.config);
+    level->load(in, world.version);
     return level;
   });
 }

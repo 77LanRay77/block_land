@@ -26,6 +26,12 @@ void Entity::sampleLight(double dt) {
   blockLight_ += ((l & 15) / 15.0 - blockLight_) * k;
 }
 
+void Entity::shove(const Vec3& distance) {
+  const bool grounded = body_.onGround;
+  level_.physics().move(body_, distance);
+  body_.onGround = grounded;
+}
+
 void Entity::applyPhysics(double dt, const Motion& m) {
   fluid_ = level_.world().fluidAt(body_.pos + Vec3{0, body_.height * m.waterline, 0});
   if (fluid_ != Fluid::None) {

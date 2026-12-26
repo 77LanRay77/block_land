@@ -17,7 +17,11 @@ inline ItemStack stackOf(std::string_view key, int count = 1) {
   if (!s) throw std::invalid_argument("測試用了不存在的物品：" + std::string(key));
   return s;
 }
-inline BlockId blockNamed(std::string_view key) { return BlockRegistry::get().find(key); }
+inline BlockId blockNamed(std::string_view key) {
+  const BlockId id = BlockRegistry::get().find(key);
+  if (!id && key != "air") throw std::invalid_argument("測試用了不存在的方塊：" + std::string(key));
+  return id;
+}
 
 // 關卡會通知介面的事，這裡只把它們記下來
 struct RecordingObserver : LevelObserver {

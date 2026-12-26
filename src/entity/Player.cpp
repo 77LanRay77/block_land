@@ -339,11 +339,12 @@ void Player::nourish(const Nutrition& n) {
 
 double Player::protection() const {
   double armor = 0, charm = 0;
-  for (const ItemStack& s : inventory_.stacks()) {
-    if (!s) continue;
-    double& best = s.item->key() == "amulet" ? charm : armor;
-    best = std::max(best, s.item->protection());
-  }
+  for (const Inventory* items : {&inventory_, &offhand_})
+    for (const ItemStack& s : items->stacks()) {
+      if (!s) continue;
+      double& best = s.item->key() == "amulet" ? charm : armor;
+      best = std::max(best, s.item->protection());
+    }
   return 1 - (1 - armor) * (1 - charm);
 }
 
@@ -375,7 +376,7 @@ void Player::onBlast(const Vec3& center, double strength, double damage) {
 void Player::die(DamageCause cause) {
   health_ = 0;
   cause_ = cause;
-  action_ = Action::None;
+  cancelAction();
   dismount();
   stopDigging();
   level_.audio().play(Sound::Death);
@@ -403,18 +404,41 @@ void Player::respawn(const Vec3& at) {
 void Player::select(int slot) {
   if (slot == selected_ || slot < 0 || slot >= kHotbar) return;
   selected_ = slot;
-  action_ = Action::None;
+  if (hand_ == Hand::Main) cancelAction();  // 副手正在做的事不受影響
   stopDigging();
+}
+
+void Player::swapHands() {
+  ItemStack &main = inventory_[selected_], &off = offhand_[0];
+  if (!main && !off) return;
+  std::swap(main, off);
+  cancelAction();
+  stopDigging();
+  level_.audio().play(Sound::Pop, {.3, 1.15});
+}
+
+int Player::heldGlow() const {
+  int glow = 0;
+  for (const Hand hand : {Hand::Main, Hand::Off})
+    if (held(hand)) glow = std::max(glow, held(hand).item->glow());
+  return glow;
 }
 
 bool Player::carries(std::string_view key) const {
   const Item* item = ItemRegistry::get().find(key);
-  return item && inventory_.has(*item);
+  return item && (inventory_.has(*item) || offhand_.has(*item));
+}
+
+int Player::spend(const Item& item, int count) {
+  const int fromOffhand = offhand_.remove(item, count);
+  return fromOffhand + inventory_.remove(item, count - fromOffhand);
 }
 
 int Player::take(const ItemStack& stack) {
   if (!stack) return 0;
-  const int left = inventory_.add(stack);
+  ItemStack rest = stack;
+  if (stacksWith(offhand_[0], rest)) rest.count = offhand_.add(rest);  // 副手拿著同樣的東西，先把它補滿
+  const int left = inventory_.add(rest);
   if (left < stack.count) level_.onItemGained(*stack.item, stack.count - left);
   return left;
 }
@@ -432,13 +456,13 @@ void Player::putBack(ItemStack stack) {
 
 void Player::consumeHeld(int count) {
   if (building()) return;
-  ItemStack& s = inventory_[selected_];
+  ItemStack& s = stackInUse();
   s.count -= count;
   if (s.count <= 0) s = {};
 }
 
 void Player::wearHeld(int amount) {
-  ItemStack& s = inventory_[selected_];
+  ItemStack& s = stackInUse();
   if (building() || !s || !s.item->durability()) return;
   s.wear += amount;
   if (s.wear < s.item->durability()) return;
@@ -469,9 +493,10 @@ void Player::save(ByteWriter& out) const {
   out.put(static_cast<u8>(spawnPoint_.has_value()));
   if (spawnPoint_) out.put(*spawnPoint_);
   inventory_.save(out);
+  offhand_.save(out);
 }
 
-void Player::load(ByteReader& in) {
+void Player::load(ByteReader& in, u32 version) {
   body_.pos = in.vec3();
   const double yaw = in.get<double>(), pitch = in.get<double>();
   face(yaw, pitch);
@@ -483,6 +508,7 @@ void Player::load(ByteReader& in) {
   flying_ = in.get<u8>() != 0;
   if (in.get<u8>()) spawnPoint_ = in.blockPos();
   inventory_.load(in);
+  if (version >= 2) offhand_.load(in);  // 第 1 版還沒有副手
 }
 
 }  // namespace fy

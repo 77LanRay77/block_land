@@ -263,6 +263,11 @@ Clip SoundBank::make(Sound sound) {
       return s.echo(.23, .42, .3).finish(.85);
     }
     case Sound::Thunder: return synth(3.6).noise({.from = 900, .to = 110, .q = .6, .gain = 1, .env = {.02, .3, .8}, .mode = Mode::Low, .slide = .5, .flutter = .5, .flutterRate = 5}).tone({.from = 70, .to = 32, .gain = .7, .env = {.05, .3, .7}, .slide = .6}).finish(.85);
+    case Sound::Switch: return synth(.16).tone({.from = 520, .to = 330, .gain = 1, .env = {.0006, 0, .02}, .slide = .01}).noise({.from = 2600, .to = 1500, .gain = .6, .env = {.0005, 0, .009}}).tone({.from = 210, .to = 160, .gain = .5, .start = .012, .env = {.001, 0, .02}}).finish(.5);
+    case Sound::PistonOut: return synth(.45).noise({.from = 500, .to = 1900, .q = .9, .gain = .9, .env = {.006, .05, .05}, .slide = .09}).tone({.from = 120, .to = 200, .gain = .8, .env = {.004, .06, .04}, .wave = Wave::Triangle, .slide = .1}).tone({.from = 160, .to = 82, .gain = 1, .start = .13, .env = {.001, 0, .05}, .slide = .02}).noise({.from = 1300, .to = 600, .gain = .7, .start = .13, .env = {.001, 0, .025}}).finish(.62);
+    case Sound::PistonIn: return synth(.45).noise({.from = 1800, .to = 480, .q = .9, .gain = .9, .env = {.006, .05, .05}, .slide = .1}).tone({.from = 190, .to = 110, .gain = .8, .env = {.004, .06, .04}, .wave = Wave::Triangle, .slide = .1}).tone({.from = 130, .to = 74, .gain = 1, .start = .13, .env = {.001, 0, .05}, .slide = .02}).finish(.58);
+    case Sound::Dispense: return synth(.4).tone({.from = 300, .to = 140, .gain = 1, .env = {.001, 0, .05}, .slide = .03}).noise({.from = 1100, .to = 2600, .q = .9, .gain = .9, .env = {.003, .01, .05}, .slide = .05}).finish(.6);
+    case Sound::Empty: return synth(.2).tone({.from = 760, .to = 700, .gain = 1, .env = {.0006, 0, .018}}).tone({.from = 620, .to = 570, .gain = .8, .start = .05, .env = {.0006, 0, .02}}).finish(.4);
     case Sound::Count: break;
   }
   return {0};

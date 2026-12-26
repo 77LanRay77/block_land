@@ -59,6 +59,12 @@ const std::vector<QuestLog::Badge>& QuestLog::badges() {
       {"硬碰硬", "打倒 3 隻岩蟹", "crab", 3, one(Type::Defeated, "crab")},
       {"玉匠", "做出玉製工具", "jade_pick", 1, [](const Tally& t) { return t.of(Type::Crafted, "jade_pick") + t.of(Type::Crafted, "jade_axe") + t.of(Type::Crafted, "jade_blade") + t.of(Type::Crafted, "jade_shovel") + t.of(Type::Crafted, "jade_hoe"); }},
       {"安居", "放下 300 塊建材", "red_bricks", 300, any(Type::Placed)},
+      {"接通", "用訊號讓機關動起來", "lever", 1, any(Type::Powered)},
+      {"機關師", "啟動過 6 種不同的機關", "piston", 6, [](const Tally& t) {
+         int kinds = 0;
+         for (const char* machine : {"signal_lamp", "door", "iron_door", "piston", "sticky_piston", "dispenser", "note", "cracker"}) kinds += t.of(Type::Powered, machine) > 0;
+         return kinds;
+       }},
   };
   return list;
 }

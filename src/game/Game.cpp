@@ -146,6 +146,7 @@ PlayerInput Game::playerInput(const Input& in) {
   const bool dropping = keys.pressedOrRepeated(in, Drop);
   p.dropAll = dropping && in.held(Key::Shift);
   p.drop = dropping && !p.dropAll;
+  p.swapHands = pressed(SwapHands);
   for (int i = 0; i < Player::kHotbar; i++)
     if (pressed(slotAction(i))) p.slot = i;
   p.scroll = settings_.invertWheel ? in.notches() : -in.notches();  // 往下滾一格，就往右一格
@@ -176,7 +177,7 @@ void Game::updateWorld(const Input& in, double dt) {
   for (int i = 0; i < steps; i++) {
     level_->update(dt / steps, input);
     input.turn = input.tilt = 0;
-    input.jumpPressed = input.attackPressed = input.usePressed = input.pick = input.drop = input.dropAll = false;
+    input.jumpPressed = input.attackPressed = input.usePressed = input.pick = input.drop = input.dropAll = input.swapHands = false;
     input.slot = -1;
     input.scroll = 0;
   }
@@ -374,6 +375,7 @@ void Game::takeScreenshot() {
 void Game::openWorkbench(BlockPos p) { open<WorkbenchScreen>(p); }
 void Game::openKiln(BlockPos p) { open<KilnScreen>(p); }
 void Game::openChest(BlockPos p) { open<ChestScreen>(p); }
+void Game::openDispenser(BlockPos p) { open<DispenserScreen>(p); }
 void Game::playerDied() { open<DeathScreen>(); }
 
 }  // namespace fy

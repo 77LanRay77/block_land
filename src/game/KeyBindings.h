@@ -17,7 +17,7 @@ namespace fy {
 
 enum class GameAction : u8 {
   Forward, Back, StrafeLeft, StrafeRight, Jump, Sprint, Crouch,
-  Attack, Use, Pick, Drop,
+  Attack, Use, Pick, Drop, SwapHands,
   LookUp, LookDown, LookLeft, LookRight,
   Inventory, Journal, Perspective, HideHud, Screenshot, Debug, Fullscreen,
   Slot1, Slot2, Slot3, Slot4, Slot5, Slot6, Slot7, Slot8,

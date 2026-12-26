@@ -61,7 +61,7 @@ bool KeyBindingScreen::listen(Ui& ui) {
 void KeyBindingScreen::draw(Ui& ui) {
   if (waiting_ && listen(ui)) ui.setActive(false);  // 這一下是在選鍵，別又當成點了格子
   UiRenderer& d = ui.draw();
-  const Rect panel = Rect::centered(d.width() / 2, d.height() / 2, 1060, 656);
+  const Rect panel = Rect::centered(d.width() / 2, d.height() / 2, 1060, 688);
   ui.panel(panel);
   Rect r = panel.inset(40, 30);
   Rect head = r.cutTop(34, 14);

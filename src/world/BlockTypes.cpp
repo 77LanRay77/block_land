@@ -9,16 +9,6 @@ namespace {
 const BlockTables& tables() { return BlockRegistry::get().tables(); }
 bool isFarmland(BlockId id) { return id == block::farmland || id == block::farmlandWet; }
 
-std::optional<Direction> horizontal(int face) {
-  switch (face) {
-    case 0: return Direction::East;
-    case 1: return Direction::West;
-    case 4: return Direction::South;
-    case 5: return Direction::North;
-    default: return std::nullopt;
-  }
-}
-
 }  // namespace
 
 // ───────────────────────── 地表 ─────────────────────────
@@ -331,34 +321,54 @@ bool MatBlock::onUse(const BlockUse& use) const {
   return true;
 }
 
-BlockId DoorBlock::variant(bool upper, bool open) const { return BlockRegistry::get().variant(std::string("door_") + (upper ? "hi_" : "lo_") + (open ? "1_" : "0_"), dir_); }
+std::string DoorBlock::keyOf(const std::string& item, const State& s, bool byHand) {
+  return item + (s.upper ? "_hi" : "_lo") + (s.open ? "_1_" : "_0_") + kDirSuffix[static_cast<int>(s.dir)] + (byHand && s.powered ? "_p" : "");
+}
+
+BlockId DoorBlock::variant(bool upper, bool open, bool powered) const { return BlockRegistry::get().find(keyOf(itemKey(), {state_.dir, upper, open, powered}, byHand_)); }
 
 BlockId DoorBlock::stateForPlacement(const PlacementContext& ctx) const {
   if (!ctx.world.blockAt(ctx.pos.up()).replaceable() || !ctx.world.blockAt(ctx.pos.down()).sturdyTop()) return 0;
-  return BlockRegistry::get().variant("door_lo_0_", ctx.look);
+  return BlockRegistry::get().find(keyOf(itemKey(), {.dir = ctx.look}, byHand_));
 }
 
 void DoorBlock::afterPlaced(World& world, BlockPos p) const {
-  if (!upper_) world.set(p.up(), variant(true, open_));
+  if (!state_.upper) world.set(p.up(), variant(true, state_.open, state_.powered));
+}
+
+void DoorBlock::change(World& world, BlockPos lower, bool open, bool powered) const {
+  world.set(lower, variant(false, open, powered), false);
+  world.set(lower.up(), variant(true, open, powered), false);
+  if (open != state_.open) world.events().onDoorMoved(lower, open);
 }
 
 void DoorBlock::onNeighborChanged(World& world, BlockPos p) const {
-  const auto* other = dynamic_cast<const DoorBlock*>(&world.blockAt(upper_ ? p.down() : p.up()));
-  if (!other || other->upper_ == upper_) world.set(p, block::air);
-  else if (!upper_ && !world.blockAt(p.down()).sturdyTop()) world.breakNaturally(p);
+  const BlockPos lower = state_.upper ? p.down() : p;
+  const auto* other = dynamic_cast<const DoorBlock*>(&world.blockAt(state_.upper ? lower : p.up()));
+  if (!other || other->state_.upper == state_.upper) return void(world.set(p, block::air));
+  if (!state_.upper && !world.blockAt(p.down()).sturdyTop()) return world.breakNaturally(p);
+  if (!signal::ready(world, p)) return;
+  const bool powered = signal::received(world, lower) > 0 || signal::received(world, lower.up()) > 0;
+  if (powered == state_.powered) return;
+  change(world, lower, powered, powered);
+  if (powered) world.events().onPowered(lower, *this);
 }
 
 bool DoorBlock::onUse(const BlockUse& use) const {
-  const BlockPos lower = upper_ ? use.pos.down() : use.pos;
-  use.world.set(lower, variant(false, !open_), false);
-  use.world.set(lower.up(), variant(true, !open_), false);
-  use.host.doorMoved(lower, !open_);
+  if (!byHand_) return false;
+  change(use.world, state_.upper ? use.pos.down() : use.pos, !state_.open, state_.powered);
   return true;
 }
 
 bool BeaconBlock::onUse(const BlockUse& use) const {
   use.host.touchBeacon(use.pos);
   return true;
+}
+
+void CrackerBlock::onNeighborChanged(World& world, BlockPos p) const {
+  if (!signal::ready(world, p) || signal::received(world, p) == 0) return;
+  world.events().onPowered(p, *this);
+  world.events().onTriggered(p, *this);
 }
 
 bool CrackerBlock::onUse(const BlockUse& use) const {

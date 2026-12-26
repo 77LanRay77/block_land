@@ -50,7 +50,8 @@ class Projectile : public Entity {
 
 class Arrow : public Projectile {
  public:
-  Arrow(Level& level, const Vec3& pos, const Vec3& velocity, double damage) : Projectile(level, pos, velocity), damage_(damage) {}
+  // stray：不是玩家射的，也會傷到玩家（發射器）
+  Arrow(Level& level, const Vec3& pos, const Vec3& velocity, double damage, bool stray = false) : Projectile(level, pos, velocity), damage_(damage), stray_(stray) {}
   void draw(EntityPainter& painter) const override;
 
  protected:
@@ -59,6 +60,7 @@ class Arrow : public Projectile {
  private:
   void rest();  // 插在方塊上，等玩家撿回
   double damage_;
+  bool stray_;
   std::optional<BlockPos> stuckIn_;
 };
 
@@ -136,7 +138,7 @@ class Raft : public Entity {
 
 class Basket : public Entity {  // 倒下時留在原地的背簍，裝著所有東西
  public:
-  static constexpr int kSlots = 32;
+  static constexpr int kSlots = 33;  // 背包的 32 格，加上副手
   Basket(Level& level, const Vec3& pos);
   void draw(EntityPainter& painter) const override;
   bool targetable() const override { return true; }

@@ -131,6 +131,7 @@ const Source chunk = {FY_COMMON FY_DECODE R"glsl(
 #ifdef ITEM
 uniform mat4 uModel;
 uniform vec2 uL;
+uniform vec4 uCell;  // 屬於世界裡的哪一格；w 為 0 代表不屬於任何地方（拿在手上、掉在地上）
 #else
 uniform vec3 uOff;
 uniform vec2 uWOff;
@@ -155,7 +156,7 @@ void main() {
 #ifdef ITEM
   vN = normalize(mat3(uModel) * NRM[n]);
   vP = (uModel * vec4(p - .5, 1.)).xyz;
-  vW = p;
+  vW = p + uCell.xyz;
   vL = vec3(uL, ao);
 #else
   vN = NRM[n];
@@ -179,6 +180,9 @@ flat in vec3 vN;
 flat in ivec3 vF;
 #ifdef CRACK
 uniform float uCrack;
+#endif
+#ifdef ITEM
+uniform vec4 uCell;
 #endif
 out vec4 o;
 
@@ -209,14 +213,18 @@ void main() {
   albedo = t.rgb * mix(vec3(1.), vT, weight);
 #endif
   float cloud = 1.;
-#ifndef ITEM
+#ifdef ITEM
+  if (uCell.w > .5) {
+#else
+  {
+#endif
   // 每格深淺略有不同，大範圍再加上斑駁變化，減少重複感
   vec3 cell = floor(vW - vN * .02);
   albedo *= .94 + .12 * hash12(cell.xz + cell.y * 7.31);
   albedo *= .80 + .40 * (texture(uNoise, W(vW.xz, 9)).r * .6 + texture(uNoise, W(vW.xz, 31)).g * .4);
   // 雲影
   cloud = 1. - .55 * smoothstep(uHor.w, uHor.w + .2, texture(uNoise, W(vW.xz, 2) + uCam.w * .0022).r * .62 + texture(uNoise, W(vW.xz, 5) + uCam.w * .004).g * .38);
-#endif
+  }
   if ((vF.y & 1) == 1) {  // 泡在水裡：加上水底的焦散光紋
     float n = texture(uNoise, W(vW.xz, 96) + uCam.w * .018).r, m = texture(uNoise, W(vW.xz, 117) - uCam.w * .021).g;
     cloud *= .55 + 2.6 * pow(max(0., 1. - abs(n - m) * 2.4), 9.);

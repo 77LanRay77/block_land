@@ -1,4 +1,4 @@
-// 方嶼 — 搬動物品的畫面：共用的基底、木箱與陶窯（背包與木工台在 CraftingScreens.h）
+// 方嶼 — 搬動物品的畫面：共用的基底、木箱、發射器與陶窯（背包與木工台在 CraftingScreens.h）
 #pragma once
 
 #include "game/Level.h"
@@ -41,8 +41,8 @@ class ContainerScreen : public Screen {
   void panel(Ui& ui, const Rect& r);
   void slot(Ui& ui, const Rect& r, Inventory& items, int index) { slot(ui, r, items, index, SlotRules{}); }
   void slot(Ui& ui, const Rect& r, Inventory& items, int index, const SlotRules& rules);
-  void grid(Ui& ui, double x, double y, Inventory& items, int first, int last);
-  void drawBackpack(Ui& ui, const Rect& at);  // 24 格背包加 8 格快捷欄
+  void grid(Ui& ui, double x, double y, Inventory& items, int first, int last, int columns = kColumns);
+  void drawBackpack(Ui& ui, const Rect& at);  // 24 格背包、8 格快捷欄，左邊再掛一格副手
   void sortButton(Ui& ui, const Rect& r, Inventory& items, int first, int last);
   // 送進目標的 [first, last) 格；放不下的留在原處
   static void moveInto(Inventory& from, int index, Inventory& to, int first, int last);
@@ -65,7 +65,8 @@ class ContainerScreen : public Screen {
 
   void leftClick(ItemStack& s, const SlotRules& rules);
   void rightClick(ItemStack& s, const SlotRules& rules);
-  void swapWithHotbar(ItemStack& s, int slot, const SlotRules& rules);
+  void swapWith(ItemStack& s, ItemStack& other, const SlotRules& rules);  // 用按鍵和快捷欄或副手對調
+  void drawOffhand(Ui& ui, const Rect& hotbar);
   void gather(Inventory& items);              // 連按兩下：把同類物品收在一起
   void throwAway(ItemStack& s, bool all);     // 丟到地上
   bool crossed(const Vec2& mouse, const Rect& r) const;  // 滑鼠從上一幀到現在有沒有經過這裡
@@ -79,18 +80,41 @@ class ContainerScreen : public Screen {
   Vec2 lastMouse_;
 };
 
-class ChestScreen : public ContainerScreen {
+// 單純存放東西的設施：上半部是它的格子，下半部是背包
+class StorageScreen : public ContainerScreen {
  public:
-  ChestScreen(Game& game, BlockPos pos) : ContainerScreen(game), pos_(pos) {}
+  StorageScreen(Game& game, BlockPos pos) : ContainerScreen(game), pos_(pos) {}
+
+ protected:
+  virtual Inventory& storage() const = 0;
+  void quickMove(Inventory& from, int index) override;
+  // 面板、標題與背包都畫好；回傳標題列剩下的空間，以及三排格子的範圍
+  struct Areas {
+    Rect head, slots;
+  };
+  Areas drawFrame(Ui& ui, const std::string& title);
+  BlockPos pos_;
+};
+
+class ChestScreen : public StorageScreen {
+ public:
+  using StorageScreen::StorageScreen;
   void onClosed() override;
 
  protected:
+  Inventory& storage() const override { return level().chestAt(pos_).items(); }
   void drawContents(Ui& ui) override;
-  void quickMove(Inventory& from, int index) override;
   bool stillValid() const override;
+};
 
- private:
-  BlockPos pos_;
+class DispenserScreen : public StorageScreen {
+ public:
+  using StorageScreen::StorageScreen;
+
+ protected:
+  Inventory& storage() const override { return level().dispenserAt(pos_).items(); }
+  void drawContents(Ui& ui) override;
+  bool stillValid() const override;
 };
 
 class KilnScreen : public ContainerScreen {

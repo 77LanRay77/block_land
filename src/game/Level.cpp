@@ -5,12 +5,19 @@
 #include "entity/Monsters.h"
 #include "item/ItemRegistry.h"
 #include "item/Recipe.h"
+#include "world/SignalBlocks.h"
 
 namespace fy {
 
 namespace {
 constexpr double kTick = 1 / 20.0;
 constexpr double kSleepFadeOut = 1.3, kSleepFadeIn = 1.4;
+
+// 有沒有踩在這一格的地面上
+bool standsIn(const Entity& e, BlockPos p) {
+  constexpr double kEdge = .1, kHeight = .25;
+  return e.box().intersects({p.x + kEdge, p.y - .01, p.z + kEdge, p.x + 1 - kEdge, p.y + kHeight, p.z + 1 - kEdge}, 0) && e.pos().y > p.y - .01;
+}
 }  // namespace
 
 Level::Level(LevelConfig config, ThreadPool& pool, ChunkRenderSink* sink, AudioEngine& audio, LevelObserver& observer)
@@ -93,9 +100,15 @@ void Level::update(double dt, const PlayerInput& input) {
   tickDebt_ = std::min(tickDebt_ + dt, .25);
   while (tickDebt_ >= kTick) {
     tickDebt_ -= kTick;
+    world_.partialTick = 1;  // 先把人推到這一刻結束時的位置，方塊定下來時才不會壓在身上
+    shoveEntities();
+    pressPlates();
+    world_.partialTick = 0;
     world_.tick(player_->pos());
     world_.updateEntities(kTick);
   }
+  world_.partialTick = tickDebt_ / kTick;
+  shoveEntities();
   ambient_.update(dt);
   particles_.update(dt);
   lighthouses_.update(player_->pos());
@@ -208,7 +221,7 @@ bool Level::placeBlock(const Item& item, BlockId id, const RayHit& hit) {
     std::vector<BlockBox> boxes;
     if (blockOf(placed).solid()) blockOf(placed).collisionBoxes(world_, at, boxes);
     return std::none_of(boxes.begin(), boxes.end(), [&](const BlockBox& b) {
-      const AABB box{at.x + b.x0 / 16., at.y + b.y0 / 16., at.z + b.z0 / 16., at.x + b.x1 / 16., at.y + b.y1 / 16., at.z + b.z1 / 16.};
+      const AABB box = boxAt(at, b);
       return box.intersects(p.box(), .001) || entities_.occupied(box);
     });
   };
@@ -224,7 +237,7 @@ bool Level::placeBlock(const Item& item, BlockId id, const RayHit& hit) {
   for (const int face : {2, 3})  // 目標格裡已經有半磚，合成完整一塊
     if (const BlockId whole = existing.mergedWith(item.key(), face)) return free(at, whole) && finish(at, whole);
   if (!existing.replaceable()) return false;
-  const BlockId placed = blockOf(id).stateForPlacement({world_, at, p.facing(), hit.face, hit.point});
+  const BlockId placed = blockOf(id).stateForPlacement({world_, at, p.facing(), hit.face, hit.point, p.look()});
   if (!placed || !free(at, placed)) return false;
   return finish(at, placed);
 }
@@ -314,6 +327,27 @@ KilnEntity& Level::kilnAt(BlockPos p) {
   return ref;
 }
 
+DispenserEntity& Level::dispenserAt(BlockPos p) {
+  if (auto* dispenser = dynamic_cast<DispenserEntity*>(world_.entityAt(p))) return *dispenser;
+  auto dispenser = std::make_unique<DispenserEntity>();
+  DispenserEntity& ref = *dispenser;
+  world_.addEntity(p, std::move(dispenser));
+  return ref;
+}
+
+BlockEntity* Level::facilityAt(BlockPos p) {
+  const Block& b = world_.blockAt(p);
+  if (dynamic_cast<const ChestBlock*>(&b)) return &chestAt(p);
+  if (dynamic_cast<const KilnBlock*>(&b)) return &kilnAt(p);
+  if (dynamic_cast<const DispenserBlock*>(&b)) return &dispenserAt(p);
+  return nullptr;
+}
+
+void Level::openDispenser(BlockPos p) {
+  dispenserAt(p);
+  observer_.openDispenser(p);
+}
+
 void Level::openKiln(BlockPos p) {
   kilnAt(p);
   observer_.openKiln(p);
@@ -340,13 +374,11 @@ void Level::harvestTea(BlockPos p) {
   report({GameEvent::Type::TeaPicked});
 }
 
-void Level::doorMoved(BlockPos p, bool open) { audio_.playAt(open ? Sound::DoorOpen : Sound::DoorClose, p.center()); }
-
 void Level::touchBeacon(BlockPos p) {
   const Item& dawn = ItemRegistry::get()["dawn"];
   if (lighthouses_.isLit(p) || world_.get(p) == block::beaconLit) return hint("燈火正亮著，照向遠方的海");
   const int before = lighthouses_.crystalsIn(p), need = Lighthouses::kCrystalsNeeded - before;
-  const int given = config_.building ? need : player_->inventory().remove(dawn, need);
+  const int given = config_.building ? need : player_->spend(dawn, need);
   if (!given) return toast("熄滅的燈芯", "還需要 " + std::to_string(need) + " 顆曦晶", &dawn);
   audio_.playAt(Sound::Crystal, p.center());
   particles_.puff(p.center(), {1, .78, .5}, 16, {.speed = 1.6, .radius = .8, .up = 1.4, .life = 1.2, .size = .07, .alpha = .95, .grow = 0, .emission = 2.4});
@@ -382,6 +414,107 @@ void Level::kindle(BlockPos lamp) {
   world_.set(lamp, block::beaconLit);
 }
 
+// ───────────────────────── 機關 ─────────────────────────
+
+void Level::onSwitched(BlockPos p, bool on) { audio_.playAt(Sound::Switch, p.center(), {.55, on ? 1.12 : .9}); }
+void Level::onDoorMoved(BlockPos p, bool open) { audio_.playAt(open ? Sound::DoorOpen : Sound::DoorClose, p.center()); }
+void Level::onPistonMoved(BlockPos p, bool out) { audio_.playAt(out ? Sound::PistonOut : Sound::PistonIn, p.center(), {.8, random_.range(.95, 1.06)}); }
+void Level::onPowered(BlockPos, const Block& machine) { report({GameEvent::Type::Powered, machine.itemKey()}); }
+
+void Level::onTriggered(BlockPos p, const Block& machine) {
+  if (const auto* dispenser = dynamic_cast<const DispenserBlock*>(&machine)) dispense(p, dispenser->face());
+  else if (const auto* note = dynamic_cast<const NoteBlock*>(&machine)) playNote(p, note->note());
+  else if (machine.id() == block::cracker) ignite(p);
+}
+
+void Level::pressPlates() {
+  const BlockTables& t = BlockRegistry::get().tables();
+  auto press = [&](const Entity& e) {
+    const AABB b = e.box();
+    const int y = floorInt(b.y0 + .01);
+    for (int z = floorInt(b.z0); z <= floorInt(b.z1); z++)
+      for (int x = floorInt(b.x0); x <= floorInt(b.x1); x++) {
+        const BlockPos p{x, y, z};
+        if (!t.sends[world_.get(p)] || !standsIn(e, p)) continue;
+        const auto* plate = dynamic_cast<const PlateBlock*>(&world_.blockAt(p));
+        if (plate && (!plate->livingOnly() || dynamic_cast<const LivingEntity*>(&e))) plate->press(world_, p);
+      }
+  };
+  if (player_->alive()) press(*player_);
+  entities_.each<Entity>(press);
+}
+
+bool Level::isSteppedOn(BlockPos p, bool livingOnly) {
+  if (player_->alive() && standsIn(*player_, p)) return true;
+  return std::any_of(entities_.all().begin(), entities_.all().end(), [&](const auto& e) { return !e->removed() && standsIn(*e, p) && (!livingOnly || dynamic_cast<const LivingEntity*>(e.get())); });
+}
+
+void Level::shoveEntities() {
+  std::vector<BlockBox> shape;
+  for (const Slide& s : world_.slides()) {
+    if (!s.shoves) continue;
+    shape.clear();
+    world_.blockAt(s.to).collisionBoxes(world_, s.to, shape);
+    const Vec3 way = normalOf(s.face);
+    for (const BlockBox& b : shape) {
+      const AABB box = boxAt(s.to, b);
+      auto shove = [&](Entity& e) {
+        const AABB o = e.box();
+        if (!box.intersects(o, .001)) return;
+        const double depth = s.face == 0 ? box.x1 - o.x0 : s.face == 1 ? o.x1 - box.x0 : s.face == 2 ? box.y1 - o.y0 : s.face == 3 ? o.y1 - box.y0 : s.face == 4 ? box.z1 - o.z0 : o.z1 - box.z0;
+        e.shove(way * depth);
+      };
+      if (player_->alive()) shove(*player_);
+      entities_.each<Entity>(shove);
+    }
+  }
+}
+
+// 隨機挑一樣射出去；前面是木箱、陶窯或另一台發射器的話，就直接放進去
+void Level::dispense(BlockPos p, int face) {
+  Inventory& items = dispenserAt(p).items();
+  const BlockPos front = step(p, face);
+  const Vec3 way = normalOf(face), mouth = p.center() + way * .72;
+  std::vector<int> filled;
+  for (int i = 0; i < items.size(); i++)
+    if (items[i]) filled.push_back(i);
+  auto send = [&](const ItemStack& one) {
+    if (BlockEntity* box = facilityAt(front)) return box->insert(one);
+    if (physics_.blocked({mouth.x - .12, mouth.y - .12, mouth.z - .12, mouth.x + .12, mouth.y + .12, mouth.z + .12})) return false;
+    if (one.item->launch({*this, front, mouth, way})) return true;
+    const Vec3 scatter{random_.range(-.5, .5), random_.range(.6, 1.6), random_.range(-.5, .5)};
+    entities_.spawn<ItemEntity>(mouth - Vec3{0, .12, 0}, one, way * 4.5 + scatter, .45);
+    return true;
+  };
+  bool sent = false;
+  if (!filled.empty()) {
+    ItemStack& s = items[random_.pick(filled)];
+    ItemStack one = s;
+    one.count = 1;
+    sent = send(one);
+    if (sent && --s.count <= 0) s = {};
+  }
+  audio_.playAt(sent ? Sound::Dispense : Sound::Empty, mouth, {.8});
+  if (sent) particles_.puff(mouth, {.7, .7, .7}, 6, {.speed = .7, .radius = .1, .life = .5, .size = .09, .alpha = .5});
+}
+
+// 音色由墊在下面的方塊決定，和樂團裡的樂器一樣
+void Level::playNote(BlockPos p, int note) {
+  constexpr int kLowest = 5;
+  const SoundType under = world_.blockAt(p.down()).props().sound;
+  const bool strings = under == SoundType::Wood || under == SoundType::Cloth, chime = under == SoundType::Stone || under == SoundType::Metal || under == SoundType::Glass;
+  audio_.playNote(strings ? Instrument::Zither : chime ? Instrument::Bell : Instrument::Flute, kLowest + note, p.center(), {.volume = 1, .range = 48});
+  Particle n;
+  n.pos = p.center() + Vec3{0, .7, 0};
+  n.velocity = {0, .9, 0};
+  n.life = .7;
+  n.size = .09;
+  const double hue = note / static_cast<double>(NoteBlock::kNotes) * 2;
+  n.color = hue < 1 ? Color(.3, .75 + hue * .2, .95 - hue * .6) : Color(.35 + (hue - 1) * .65, .95 - (hue - 1) * .6, .35);
+  n.emission = 1.2;
+  particles_.add(std::move(n));
+}
+
 // ───────────────────────── 玩家 ─────────────────────────
 
 ItemStack Level::craft(CraftingGrid& grid) {
@@ -400,10 +533,11 @@ void Level::onItemGained(const Item& item, int count) {
 
 void Level::onPlayerDeath() {
   // 所有東西留在原地的背簍裡
-  if (!player_->inventory().empty()) {
-    Basket& b = entities_.spawn<Basket>(player_->pos() + Vec3{0, .2, 0});
-    b.items() = player_->inventory();
-    player_->inventory().clear();
+  Inventory &bag = player_->inventory(), &off = player_->offhand();
+  if (!bag.empty() || !off.empty()) {
+    Inventory& basket = entities_.spawn<Basket>(player_->pos() + Vec3{0, .2, 0}).items();
+    for (int i = 0; i < bag.size(); i++) basket[i] = std::exchange(bag[i], {});
+    basket[bag.size()] = std::exchange(off[0], {});
   }
   observer_.playerDied();
 }
@@ -450,17 +584,17 @@ void Level::save(ByteWriter& out) const {
   entities_.save(out);
 }
 
-void Level::load(ByteReader& in) {
+void Level::load(ByteReader& in, u32 version) {
   restored_ = in.get<u8>() != 0;
   const double time = in.get<double>();
   clock_.set(time, in.get<i32>());
   const bool raining = in.get<u8>() != 0;
   weather_.restore(raining, in.get<double>());
   seconds_ = in.get<double>();
-  player_->load(in);
+  player_->load(in, version);
   quests_.load(in);
   lighthouses_.load(in);
-  loadEdits(in);
+  loadEdits(in, version);
   entities_.load(in);
   env_ = Environment::at(clock_.time(), rain());
 }
@@ -485,7 +619,7 @@ void Level::saveEdits(ByteWriter& out) const {
     out.put(static_cast<u32>(chunk.size()));
     for (const auto& [at, id] : chunk) {
       out.put(static_cast<u16>(at));
-      out.put(static_cast<u8>(index[id]));
+      out.put(static_cast<u16>(index[id]));
     }
   }
   out.put(static_cast<u32>(world_.blockEntities().size()));
@@ -496,16 +630,16 @@ void Level::saveEdits(ByteWriter& out) const {
   }
 }
 
-void Level::loadEdits(ByteReader& in) {
+void Level::loadEdits(ByteReader& in, u32 version) {
   world_.edits().clear();
   std::vector<BlockId> palette;
   for (u32 n = in.count(4); n > 0; n--) palette.push_back(BlockRegistry::get().find(in.text()));
   for (u32 n = in.count(12); n > 0; n--) {
     const int x = in.get<int>(), z = in.get<int>();
     ChunkEdits& chunk = world_.edits()[{x, z}];
-    for (u32 k = in.count(3); k > 0; k--) {
+    for (u32 k = in.count(version >= 2 ? 4 : 3); k > 0; k--) {
       const u16 at = in.get<u16>();
-      const u8 which = in.get<u8>();
+      const u16 which = version >= 2 ? in.get<u16>() : in.get<u8>();
       if (at >= kChunkVolume || which >= palette.size()) throw std::runtime_error("存檔裡的方塊資料有誤");
       chunk[at] = palette[which];
     }
@@ -516,6 +650,7 @@ void Level::loadEdits(ByteReader& in) {
     std::unique_ptr<BlockEntity> entity;
     if (kind == BlockEntity::Kind::Chest) entity = std::make_unique<ChestEntity>();
     else if (kind == BlockEntity::Kind::Kiln) entity = std::make_unique<KilnEntity>();
+    else if (kind == BlockEntity::Kind::Dispenser) entity = std::make_unique<DispenserEntity>();
     else throw std::runtime_error("存檔裡有不認識的設施");
     entity->load(in);
     world_.addEntity(pos, std::move(entity));

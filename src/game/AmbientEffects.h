@@ -16,6 +16,7 @@ class AmbientEffects {
   void sampleBlocks(double dt);  // 隨機抽查附近的方塊
   void emitFrom(BlockPos p, BlockId id);
   void flame(const Vec3& at, bool smoke);
+  void spark(const Vec3& at);  // 通電的硃砂迸出的火星
   void fireflies(double dt);
   void precipitation(double dt);
   void bubbles(double dt);

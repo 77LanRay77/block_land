@@ -9,6 +9,7 @@
 //   drag:left|right,x,y,x,y,…（按著滑鼠依序經過各點）  button:middle|side1|side2（原地按一下）
 //   look:左右,上下（弧度）  hold:left|right,秒  face:yaw,pitch
 //   give:物品,數量  tp:x,y,z  time:時刻  rain:0|1  spawn:deer|boar|…  set:x,y,z,方塊
+//   fill:x0,y0,z0,x1,y1,z1,方塊
 //   find:方塊,半徑  aim:x,y,z（看向方塊中心）  near（列出附近的生物）
 //   use:x,y,z（對方塊按右鍵的效果，不必走過去）
 //   lamp（傳送到最近一座未點亮的燈塔旁）  facing:Deer|Raft|…（看向最近的這種實體）
@@ -28,6 +29,7 @@
 #include "item/ItemRegistry.h"
 #include "render/Canvas.h"
 #include "ui/screens/KeyBindingScreen.h"
+#include "world/SignalBlocks.h"
 
 using namespace fy;
 
@@ -37,7 +39,15 @@ Key keyNamed(const std::string& name) {
   if (name.size() == 1 && name[0] >= 'A' && name[0] <= 'Z') return static_cast<Key>(static_cast<int>(Key::A) + name[0] - 'A');
   if (name.size() == 1 && name[0] >= '0' && name[0] <= '9') return static_cast<Key>(static_cast<int>(Key::Num0) + name[0] - '0');
   static const std::map<std::string, Key> table = {{"space", Key::Space}, {"enter", Key::Enter}, {"esc", Key::Escape}, {"tab", Key::Tab}, {"shift", Key::Shift}, {"back", Key::Backspace}, {"control", Key::Control}, {"option", Key::Option}, {"command", Key::Command}, {"none", Key::None}, {"comma", Key::Comma}, {"F1", Key::F1}, {"F2", Key::F2}, {"F3", Key::F3}, {"F5", Key::F5}, {"F11", Key::F11}, {"left", Key::Left}, {"right", Key::Right}, {"up", Key::Up}, {"down", Key::Down}};
-  return table.at(name);
+  const auto it = table.find(name);
+  if (it == table.end()) std::printf("沒有這個按鍵：%s\n", name.c_str());
+  return it == table.end() ? Key::None : it->second;
+}
+
+BlockId blockNamed(const std::string& key) {
+  const BlockId id = BlockRegistry::get().find(key);
+  if (!id && key != "air") std::printf("沒有這種方塊：%s\n", key.c_str());
+  return id;
 }
 
 MouseButton buttonNamed(const std::string& name) {
@@ -195,7 +205,12 @@ class Playtest {
     } else if (name == "rain") {
       level->weather().restore(number(0) > 0, 600);
     } else if (name == "set") {
-      level->world().set({int(number(0)), int(number(1)), int(number(2))}, BlockRegistry::get().find(args[3]));
+      level->world().set({int(number(0)), int(number(1)), int(number(2))}, blockNamed(args[3]));
+    } else if (name == "fill") {
+      const BlockId id = blockNamed(args[6]);
+      for (int y = int(number(1)); y <= int(number(4)); y++)
+        for (int z = int(number(2)); z <= int(number(5)); z++)
+          for (int x = int(number(0)); x <= int(number(3)); x++) level->world().set({x, y, z}, id);
     } else if (name == "use") {
       const BlockPos p{int(number(0)), int(number(1)), int(number(2))};
       level->world().blockAt(p).onUse({level->world(), p, *level});
@@ -242,11 +257,14 @@ class Playtest {
     using Clock = std::chrono::steady_clock;
     const auto until = Clock::now() + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(seconds));
     Random r(seed);
-    const std::vector<Key> taps = {Key::E, Key::E, Key::E, Key::J, Key::Q, Key::V, Key::H, Key::F, Key::F, Key::G, Key::Escape, Key::Escape, Key::Enter, Key::Tab, Key::Backspace, Key::F3, Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7, Key::Num8};
+    const std::vector<Key> taps = {Key::E, Key::E, Key::E, Key::J, Key::Q, Key::X, Key::X, Key::V, Key::H, Key::F, Key::F, Key::G, Key::Escape, Key::Escape, Key::Enter, Key::Tab, Key::Backspace, Key::F3, Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7, Key::Num8};
     const std::vector<Key> holds = {Key::W, Key::W, Key::A, Key::S, Key::D, Key::Space, Key::Shift, Key::C, Key::Left, Key::Right};
     const std::vector<std::string> creatures = {"deer", "boar", "bear", "magpie", "turtle", "wraith", "crab", "wisp"};
     std::vector<const Item*> items;
     for (const auto& i : ItemRegistry::get().all()) items.push_back(i.get());
+    std::vector<BlockId> machines;  // 所有機關的所有狀態，連平常擺不出來的也放進來
+    for (int id = 1; id < BlockRegistry::get().count(); id++)
+      if (const Block& b = blockOf(static_cast<BlockId>(id)); b.props().category == BlockCategory::Signal || b.sendsSignal() || b.readsSignal()) machines.push_back(b.id());
     std::vector<Key> tapped;
     int worlds = 0, deaths = 0, uses = 0, screens = 0;
     while (Clock::now() < until) {
@@ -265,6 +283,10 @@ class Playtest {
       if (r.chance(.08)) {
         tapped.push_back(r.pick(taps));
         input_.keyDown(tapped.back());
+      }
+      if (!game_.playing() && r.chance(.03)) {  // 別一直停在選單裡
+        tapped.push_back(Key::Escape);
+        input_.keyDown(Key::Escape);
       }
       if (r.chance(.08)) {
         const Key k = r.pick(holds);
@@ -289,8 +311,13 @@ class Playtest {
       if (r.chance(.004)) p.teleport(p.pos() + Vec3{r.range(-250, 250), r.range(-40, 40), r.range(-250, 250)});
       if (r.chance(.01)) {  // 旁邊冒出一張木工台、木箱或陶窯，直接打開
         const BlockPos at = BlockPos::of(p.pos()).offset(r.between(-2, 2), r.between(0, 1), r.between(-2, 2));
-        level->world().set(at, BlockRegistry::get().find(r.pick({"workbench", "workbench", "chest_s", "kiln_s"})));
+        level->world().set(at, blockNamed(r.pick({"workbench", "workbench", "chest_s", "kiln_s", "dispenser_s_0"})));
         level->world().blockAt(at).onUse({level->world(), at, *level});
+      }
+      if (r.chance(.12)) {  // 四周冒出各種機關，碰巧接在一起就會動
+        const BlockPos at = BlockPos::of(p.pos()).offset(r.between(-4, 4), r.between(-1, 2), r.between(-4, 4));
+        level->world().set(at, r.pick(machines));
+        if (dynamic_cast<const DispenserBlock*>(&level->world().blockAt(at))) level->dispenserAt(at).items()[r.below(9)] = {r.pick(items), 1};
       }
       if (r.chance(.002)) game_.open<KeyBindingScreen>();
       if (r.chance(.006)) level->clock().set(r.next(), level->clock().day());
@@ -311,24 +338,26 @@ class Playtest {
     Level& level = *game_.level();
     Player& p = level.player();
     const BlockPos feet = BlockPos::of(p.pos());
-    const std::vector<std::pair<BlockPos, const char*>> places = {{feet.offset(1, 0, 0), "chest_s"}, {feet.offset(-1, 0, 0), "workbench"}, {feet.offset(0, 0, 1), "kiln_s"}};
-    for (const auto& [at, block] : places) level.world().set(at, BlockRegistry::get().find(block));
+    const std::vector<std::pair<BlockPos, const char*>> places = {{feet.offset(1, 0, 0), "chest_s"}, {feet.offset(-1, 0, 0), "workbench"}, {feet.offset(0, 0, 1), "kiln_s"}, {feet.offset(0, 0, -1), "dispenser_s_0"}};
+    for (const auto& [at, block] : places) level.world().set(at, blockNamed(block));
     for (int i = 0; i < 3; i++)
       for (const char* key : {"feather", "dawn", "hide", "sulfur", "stick", "stone", "cherry_planks", "palm_planks", "coal", "charcoal"}) p.inventory()[r.below(Player::kSlots)] = ItemRegistry::get().stack(key, r.between(2, 60));
     for (int i = 0; i < 3; i++) p.inventory()[r.below(Player::kSlots)] = {&ItemRegistry::get()["iron_pick"], 1, r.between(1, 99)};
 
-    // 每個畫面裡格子的位置：背包、快捷欄，再加上木箱、合成格與配方，或陶窯自己的格子
+    // 0 木箱、1 木工台、2 陶窯、3 背包、4 發射器。每個畫面都有背包、快捷欄、副手，再加上自己的格子
     auto slotsOn = [](int which) {
       std::vector<Vec2> at;
       auto grid = [&at](double x, double y, int columns, int rows) {
         for (int i = 0; i < columns * rows; i++) at.push_back({x + i % columns * 59, y + i / columns * 59});
       };
       const bool wide = which == 1 || which == 3;  // 木工台與背包分成左右兩塊
-      const double x = wide ? 165 : 433, y = wide ? 471 : which == 0 ? 449 : 436;
+      const double x = wide ? 165 : 433, y = wide ? 471 : which == 2 ? 436 : 449;
       grid(x, y, 8, 3);
       grid(x, y + 186, 8, 1);
+      for (int i = 0; i < 3; i++) at.push_back({x - 102, y + 186});  // 副手，多點幾次
       if (which == 0) grid(x, 205, 8, 3);
       else if (which == 2) at.insert(at.end(), {{511, 232}, {511, 300}, {778, 266}});
+      else if (which == 4) grid(449, 205, 3, 3);
       else {
         grid(725, 202, which == 1 ? 3 : 2, which == 1 ? 3 : 2);
         for (int i = 0; i < 21; i++) at.push_back({705 + i % 7 * 64., (which == 1 ? 445 : 386) + i / 7 * 64.});
@@ -347,19 +376,21 @@ class Playtest {
         n[s.item->name() + "的磨損"] += s.wear;
       };
       for (const ItemStack& s : p.inventory().stacks()) add(s);
+      add(p.offhand()[0]);
       for (const ItemStack& s : level.chestAt(places[0].first).items().stacks()) add(s);
       for (const ItemStack& s : level.kilnAt(places[2].first).items().stacks()) add(s);
+      for (const ItemStack& s : level.dispenserAt(places[3].first).items().stacks()) add(s);
       level.entities().each<ItemEntity>([&](const ItemEntity& d) { add(d.stack()); });
       return n;
     };
     const Tally before = count();
     int actions = 0, wrong = 0;
-    const std::vector<Key> keys = {Key::Num1, Key::Num2, Key::Num3, Key::Num5, Key::Num8, Key::Q, Key::F, Key::F, Key::F};
+    const std::vector<Key> keys = {Key::Num1, Key::Num2, Key::Num3, Key::Num5, Key::Num8, Key::Q, Key::X, Key::X, Key::F, Key::F, Key::F};
     for (int round = 0; round < rounds; round++) {
-      const int which = r.below(4);
+      const int which = r.below(5);
       const std::vector<Vec2> slots = slotsOn(which);
-      if (which < 3) {
-        const BlockPos at = places[static_cast<std::size_t>(which)].first;
+      if (which != 3) {
+        const BlockPos at = places[static_cast<std::size_t>(which == 4 ? 3 : which)].first;
         level.world().blockAt(at).onUse({level.world(), at, level});
       } else {
         run("key:E");
@@ -469,6 +500,7 @@ class Playtest {
     std::printf("\n  背包：");
     for (const ItemStack& s : p.inventory().stacks())
       if (s) std::printf("%s×%d ", s.item->name().c_str(), s.count);
+    if (const ItemStack& s = p.held(Hand::Off)) std::printf("｜副手 %s×%d", s.item->name().c_str(), s.count);
     std::puts("");
   }
 

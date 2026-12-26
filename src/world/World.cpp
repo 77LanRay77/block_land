@@ -132,7 +132,10 @@ bool World::set(BlockPos p, BlockId id, bool notify) {
       events().onBlockEntityRemoved(p, *gone);
     }
   }
-  if (notify) notifyAround(p);
+  if (!slides_.empty()) std::erase_if(slides_, [&](const Slide& m) { return m.to == p; });  // 動作被打斷了
+  if (notify) notifyAround(p, t.sends[old] || t.sends[id]);
+  for (int f = 0; f < 6; f++)  // 盯著這一格的偵測器
+    if (const BlockPos q = step(p, f); t.watches[get(q)] == oppositeFace(f) + 1) schedule(q, 2);
   if (t.log[old] && !t.log[id] && !t.leaf[id]) findOrphanLeaves(p);
   return true;
 }
@@ -197,43 +200,110 @@ void World::updateEntities(double seconds) {
 
 // ───────────────────────── 時間推進 ─────────────────────────
 
-void World::notifyAround(BlockPos p) {
+void World::notifyAround(BlockPos p, bool signal) {
   updates_.push_back(p);
   for (const auto& s : kStep) updates_.push_back(p.offset(s[0], s[1], s[2]));
+  if (!signal) return;
+  // 訊號會穿過隔壁的實心方塊，所以再往外多看一格；那裡只需要通知聽得懂訊號的方塊
+  const BlockTables& t = tables();
+  for (int b = -2; b <= 2; b++)
+    for (int c = -2 + std::abs(b); c <= 2 - std::abs(b); c++)
+      for (int a = -2 + std::abs(b) + std::abs(c); a <= 2 - std::abs(b) - std::abs(c); a++) {
+        if (std::abs(a) + std::abs(b) + std::abs(c) != 2) continue;
+        const BlockPos q = p.offset(a, b, c);
+        if (const BlockId id = get(q); t.reads[id] || t.wire[id]) updates_.push_back(q);
+      }
 }
 
 void World::flushUpdates() {
-  // 處理過程可能再產生新的更新，因此用索引走訪並設上限
-  constexpr std::size_t kLimit = 4000;
+  // 處理過程可能再產生新的更新，因此用索引走訪並設上限；硃砂線等其他更新都處理完，才整片結算
+  constexpr std::size_t kLimit = 20000;
   std::size_t n = 0;
-  for (; n < updates_.size() && n < kLimit; n++) {
-    const BlockPos p = updates_[n];
+  while (n < kLimit) {
+    if (n == updates_.size()) {
+      if (!wires_.settle(*this)) break;
+      continue;
+    }
+    const BlockPos p = updates_[n++];
     if (const BlockId id = get(p)) blockOf(id).onNeighborChanged(*this, p);
   }
   updates_.erase(updates_.begin(), updates_.begin() + static_cast<std::ptrdiff_t>(n));
 }
 
 void World::schedule(BlockPos p, int ticks) {
-  if (scheduledSet_.insert(p).second) scheduled_[now_ + ticks].push_back(p);
+  const BlockId group = tables().group[get(p)];
+  const auto [it, added] = pending_.try_emplace(p, group);
+  if (!added && it->second == group) return;
+  it->second = group;
+  scheduled_[now_ + ticks].push_back({p, group});
 }
 
 void World::runScheduled() {
   const auto it = scheduled_.begin();
   if (it == scheduled_.end() || it->first > now_) return;
-  const std::vector<BlockPos> due = std::move(it->second);
+  const std::vector<Errand> due = std::move(it->second);
   scheduled_.erase(it);
   constexpr std::size_t kLimit = 300;
   for (std::size_t i = 0; i < due.size(); i++) {
-    scheduledSet_.erase(due[i]);
-    if (i < kLimit) blockOf(get(due[i])).onScheduledTick(*this, due[i]);
-    else schedule(due[i], 1);  // 太多就分散到下一刻
+    const auto [p, group] = due[i];
+    if (const auto waiting = pending_.find(p); waiting == pending_.end() || waiting->second != group) continue;
+    else pending_.erase(waiting);
+    const BlockId id = get(p);
+    if (tables().group[id] != group) continue;
+    if (i < kLimit) blockOf(id).onScheduledTick(*this, p);
+    else schedule(p, 1);  // 太多就分散到下一刻
   }
+}
+
+// ───────────────────────── 機關 ─────────────────────────
+
+void World::beginSlide(const Slide& m) {
+  slides_.push_back(m);
+  // 存檔一律記錄動作完成後的樣子，這樣中途離開也不會少掉方塊
+  edits_[ChunkPos::of(m.to.x, m.to.z)][blockIndex(m.to.x, m.to.y, m.to.z)] = m.placed;
+}
+
+void World::slide(BlockPos to, int face, BlockId id) {
+  set(to, block::moving);
+  beginSlide({to, face, id, id, true, now_});
+}
+
+void World::slideHome(BlockPos piston, int face, BlockId head, BlockId retracted) { beginSlide({piston, face, head, retracted, false, now_}); }
+
+const Slide* World::slideAt(BlockPos to) const {
+  const auto it = std::find_if(slides_.begin(), slides_.end(), [&](const Slide& m) { return m.to == to; });
+  return it == slides_.end() ? nullptr : &*it;
+}
+
+void World::finishSlides() {
+  std::vector<Slide> done;
+  std::erase_if(slides_, [&](const Slide& m) {
+    if (now_ - m.since < kSlideTicks) return false;
+    done.push_back(m);
+    return true;
+  });
+  for (const Slide& m : done) set(m.to, m.placed);
+}
+
+void World::wakeSignals(ChunkPos p) {
+  const BlockTables& t = tables();
+  for (int j = -1; j <= 1; j++)
+    for (int i = -1; i <= 1; i++) {
+      const auto it = edits_.find({p.x + i, p.z + j});
+      if (it == edits_.end()) continue;
+      for (const auto& [index, id] : it->second) {
+        if (!t.sends[id] && !t.reads[id]) continue;
+        const BlockPos at{(p.x + i) * 16 + (index & 15), index >> 8, (p.z + j) * 16 + (index >> 4 & 15)};
+        if (signal::ready(*this, at)) recheck(at);
+      }
+    }
 }
 
 void World::tick(const Vec3& center) {
   now_++;
-  flushUpdates();
+  finishSlides();
   runScheduled();
+  flushUpdates();  // 時間到了才發生的變化，同一刻就傳出去，機關的反應才不會慢一拍
   decayLeaves();
   const int cx = floorInt(center.x) >> 4, cz = floorInt(center.z) >> 4;
   for (int j = -4; j <= 4; j++)

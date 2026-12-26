@@ -19,7 +19,6 @@ class SoundBank {
   static constexpr int kVariants = 3;       // 方塊聲音的變化數，避免聽起來重複
   static constexpr int kMaterials = static_cast<int>(SoundType::Water) + 1;
   static constexpr int kNotes = 24;         // 樂器音階數
-  enum class Instrument : u8 { Zither, Flute, Bell, Count };
   enum class Nature : u8 { Songbird, Drip, Count };  // 環境裡偶爾出現的聲音
   static constexpr int kNatureVariants = 6;
 

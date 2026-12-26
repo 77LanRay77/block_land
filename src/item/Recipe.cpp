@@ -165,6 +165,7 @@ RecipeBook::RecipeBook() {
   addFurniture();
   addBuilding();
   addGear();
+  addSignals();
   addSmelting();
 }
 
@@ -244,6 +245,26 @@ void RecipeBook::addGear() {
   shaped("cracker", 2, {" Y ", "BCB", " Y "}, legend);
   shaped("firework", 3, {"Y", "C", "B"}, legend);
   shaped("firework", 4, {"G", "C", "B"}, legend);
+}
+
+void RecipeBook::addSignals() {
+  const Legend legend = {{'C', "cinnabar"}, {'S', "stick"}, {'#', "#stone"}, {'P', "#planks"}, {'U', "copper"}, {'I', "iron"}, {'T', "signal_torch"}, {'L', "lantern"}, {'A', "aiyu"}, {'O', "piston"}, {'B', "bow"}};
+  shaped("signal_torch", 1, {"C", "S"}, legend);
+  shaped("lever", 1, {"S", "#"}, legend);
+  shaped("button_wood", 1, {"P"}, legend);
+  shaped("button_stone", 1, {"#"}, legend);
+  shaped("plate_wood", 1, {"PP"}, legend);
+  shaped("plate_stone", 1, {"##"}, legend);
+  shaped("cinnabar_block", 1, {"CCC", "CCC", "CCC"}, legend);
+  shapeless("cinnabar", 9, {"cinnabar_block"});
+  shaped("repeater", 1, {"TCT", "###"}, legend);
+  shaped("observer", 1, {"###", "CCU", "###"}, legend);
+  shaped("signal_lamp", 1, {" C ", "CLC", " C "}, legend);
+  shaped("piston", 1, {"PPP", "#U#", "#C#"}, legend);
+  shaped("sticky_piston", 1, {"A", "O"}, legend);
+  shaped("dispenser", 1, {"###", "#B#", "#C#"}, legend);
+  shaped("note", 1, {"PPP", "PCP", "PPP"}, legend);
+  shaped("iron_door", 1, {"II", "II", "II"}, legend);
 }
 
 void RecipeBook::addSmelting() {

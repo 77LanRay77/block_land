@@ -29,8 +29,8 @@ void CraftingScreen::onClosed() {
 }
 
 void CraftingScreen::quickMove(Inventory& from, int index) {
-  if (&from == &grid_.cells()) moveInto(from, index, player().inventory(), 0, Player::kSlots);
-  else moveWithinBackpack(index);
+  if (&from == &player().inventory()) moveWithinBackpack(index);
+  else moveInto(from, index, player().inventory(), 0, Player::kSlots);  // 合成格與副手
 }
 
 void CraftingScreen::collect() {
@@ -82,7 +82,7 @@ const Item& CraftingScreen::hint(const Ui& ui, const Ingredient& need) const {
 bool CraftingScreen::shows(const Item& item) const { return tab_ == 0 || static_cast<int>(item.category()) == tab_ - 1; }
 
 void CraftingScreen::drawTabs(Ui& ui, const Rect& area) {
-  constexpr const char* kTabs[] = {"全部", "自然", "建材", "設施", "工具", "食物", "材料"};
+  constexpr const char* kTabs[] = {"全部", "自然", "建材", "設施", "機關", "工具", "食物", "材料"};
   constexpr int n = static_cast<int>(std::size(kTabs));
   const double w = (area.w - 5 * (n - 1)) / n;
   for (int i = 0; i < n; i++)
@@ -292,6 +292,7 @@ void InventoryScreen::drawPalette(Ui& ui, Rect r) {
     }
     for (int k = 0; k < Player::kHotbar; k++)
       if (ui.pressed(slotAction(k))) player().inventory()[k] = full;
+    if (ui.pressed(GameAction::SwapHands)) player().offhand()[0] = full;
   }
   ui.endScroll();
   ui.text("點一下拿起整疊，加 Shift 直接放進背包，按快捷欄的鍵放進那一格", foot.x, foot.cy(), {.size = 13.5, .color = muted});

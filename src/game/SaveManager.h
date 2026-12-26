@@ -15,6 +15,7 @@ struct WorldInfo {
   int day = 1;
   double seconds = 0;   // 總遊玩時間
   i64 lastPlayed = 0;   // Unix 時間
+  u32 version = 0;      // 存檔格式的版本
 };
 
 class SaveManager {

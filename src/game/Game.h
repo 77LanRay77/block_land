@@ -47,6 +47,7 @@ class Game final : public LevelObserver {
   void openWorkbench(BlockPos p) override;
   void openKiln(BlockPos p) override;
   void openChest(BlockPos p) override;
+  void openDispenser(BlockPos p) override;
   void showToast(const std::string& title, const std::string& detail, const Item* icon) override { hud_.toast(title, detail, icon); }
   void showHint(const std::string& text) override { hud_.hint(settings_.keys.explain(text)); }
   void showBanner(const std::string& title, const std::string& detail) override { hud_.banner(title, detail); }

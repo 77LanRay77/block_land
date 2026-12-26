@@ -34,6 +34,7 @@ class AudioEngine {
   void play(Sound s, const SoundOptions& o = {});
   void playAt(Sound s, const Vec3& at, const SoundOptions& o = {});
   void playBlock(BlockSound action, SoundType material, const Vec3& at, const SoundOptions& o = {});
+  void playNote(Instrument instrument, int note, const Vec3& at, const SoundOptions& o = {});  // 五聲音階，note 由低到高
 
   void setListener(const Vec3& pos, double yaw);
   void setAmbience(const Ambience& a);

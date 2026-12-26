@@ -94,7 +94,7 @@ ItemRegistry::ItemRegistry() {
 void ItemRegistry::registerBlocks() {
   const std::unordered_map<std::string, double> fuel = {{"cypress_log", 18}, {"camphor_log", 18}, {"cherry_log", 18}, {"palm_log", 18}, {"cypress_planks", 9}, {"camphor_planks", 9}, {"cherry_planks", 9}, {"palm_planks", 9}, {"bamboo", 5}, {"bamboo_weave", 5}, {"cypress_sapling", 4}, {"camphor_sapling", 4}, {"cherry_sapling", 4}};
   const std::unordered_map<std::string, std::string> notes = {{"cracker", "放下後對它按{use}點燃，快跑！"},
-                                                              {"torch", "霧魅怕光，拿在手上就不敢靠近"},
+                                                              {"torch", "霧魅怕光，拿在手上就不敢靠近。按{swap_hands}可以換到副手"},
                                                               {"lantern", "比火把更亮，照得更遠"},
                                                               {"workbench", "按{use}打開 3×3 的合成格"},
                                                               {"kiln", "燒陶、煉銅、烤地瓜"},
@@ -102,12 +102,28 @@ void ItemRegistry::registerBlocks() {
                                                               {"mat", "晚上睡覺，並記住重生點"},
                                                               {"ladder", "靠著牆往上爬"},
                                                               {"crystal", "敲開能得到曦晶"},
-                                                              {"glowcap", "洞穴裡會發光的菇"}};
+                                                              {"glowcap", "洞穴裡會發光的菇"},
+                                                              {"cinnabar_ore", "地底的紅色礦脈，銅鎬以上才挖得動，會掉出好幾份硃砂"},
+                                                              {"cinnabar_block", "永遠送出最強的訊號，也方便收納"},
+                                                              {"signal_torch", "一直送出訊號；底座收到訊號時反而會熄滅"},
+                                                              {"lever", "按{use}扳動，訊號會一直維持"},
+                                                              {"button_wood", "按{use}送出 1.5 秒的訊號"},
+                                                              {"button_stone", "按{use}送出 1 秒的訊號"},
+                                                              {"plate_wood", "人、動物或掉落物壓在上面，就會送出訊號"},
+                                                              {"plate_stone", "只有人和動物踩得動，掉落物壓不下去"},
+                                                              {"repeater", "把變弱的訊號重新補滿，只往前走。按{use}調整延遲"},
+                                                              {"observer", "正面盯著的方塊一有變化，就從背後送出短短的訊號"},
+                                                              {"signal_lamp", "收到訊號就亮"},
+                                                              {"piston", "收到訊號就往前推，最多推得動 12 個方塊"},
+                                                              {"sticky_piston", "推出去之後，縮回來時會把前面的方塊一起拉回來"},
+                                                              {"dispenser", "收到訊號就射出一樣東西：竹箭、爆竹、煙火、天燈、水…"},
+                                                              {"note", "按{use}換音高，收到訊號就演奏；下面的方塊決定音色"},
+                                                              {"iron_door", "用手推不開，只聽訊號的話"}};
   const BlockRegistry& blocks = BlockRegistry::get();
   for (int id = 1; id < blocks.count(); id++) {
     const Block& b = blocks[static_cast<BlockId>(id)];
     if (!b.props().hasItem) continue;
-    constexpr ItemCategory kCategories[] = {Nature, Build, Utility};
+    constexpr ItemCategory kCategories[] = {Nature, Build, Utility, Signal};
     ItemInfo info{.key = b.itemKey(), .name = b.name(), .category = kCategories[static_cast<int>(b.props().category)]};
     if (const auto it = fuel.find(info.key); it != fuel.end()) info.fuelSeconds = it->second;
     if (const auto it = notes.find(info.key); it != notes.end()) info.description = it->second;
@@ -125,6 +141,7 @@ void ItemRegistry::registerMaterials() {
   add<Item>({.key = "fiber", .name = "草纖維", .model = {{-2, 0, 0, 1, 13, 1, 0xa9b95c, 0, 0, 0, .16}, {0, .4, .6, 1, 14, 1, 0xc3cf78}, {2, 0, 0, 1, 12.6, 1, 0x94a84c, 0, 0, 0, -.18}, {0, -1, 0, 5, 1.6, 2.4, 0x7d8f3e}}, .tilt = {0, .3, -.4}, .fuelSeconds = 2, .description = "割草得來，能搓成繩、織成布"});
   add<Item>({.key = "coal", .name = "煤炭", .model = lump(0x26262e, 0x33333d, 0x44444f), .fuelSeconds = 80, .description = "從煤層挖出來的好燃料，也能做火把"});
   add<Item>({.key = "charcoal", .name = "木炭", .model = charcoalModel(), .fuelSeconds = 80, .description = "原木放進陶窯燒成的，和煤炭一樣耐燒"});
+  add<DustItem>({.key = "cinnabar", .name = "硃砂", .category = Signal, .model = {{0, -2.6, 0, 11, 2, 9, 0x9c2318, .15, 0, .2}, {-.6, -1, .3, 7.6, 2, 6.4, 0xc4331f, .25, 0, -.2}, {.2, .6, 0, 4.4, 1.8, 4, 0xe85a35, .4, 0, .4}, {4.4, -1.2, 2.6, 1.6, 1.6, 1.6, 0xe85a35, .4, 0, .6}, {-4.6, -1.2, -2, 1.4, 1.4, 1.4, 0xc4331f, .25, 0, .3}}, .tilt = {.15, .5, 0}, .description = "撒在地上會自己連成線，把訊號傳到 15 格遠"}, block::wire);
   add<Item>({.key = "raw_copper", .name = "銅礦石", .model = lump(0x7d6a60, 0xc2703f, 0xdd8f58), .description = "放進陶窯煉成銅錠"});
   add<Item>({.key = "raw_iron", .name = "鐵礦石", .model = lump(0x7d7672, 0xb48d76, 0xd3b39d), .description = "放進陶窯煉成鐵錠"});
   add<Item>({.key = "sulfur", .name = "硫磺", .model = lump(0xc7a724, 0xe3c93c, 0xf5e36d), .description = "爆竹與煙火的原料"});
@@ -189,7 +206,7 @@ void ItemRegistry::registerTools() {
     add<HoeItem>(std::move(hoe), stats(ToolType::Hoe, 1.4 + t.damage * .4, .4));
   }
   add<BowItem>({.key = "bow", .name = "竹弓", .category = Tool, .maxStack = 1, .model = {{0, 0, 0, 1.8, 5, 1.8, 0x7a4a2c}, {-.9, 4.6, 0, 1.5, 5, 1.4, 0xb5c766, 0, 0, 0, .3}, {-.9, -4.6, 0, 1.5, 5, 1.4, 0xb5c766, 0, 0, 0, -.3}, {-3, 8, 0, 1.2, 4, 1.2, 0x94a84c, 0, 0, 0, .75}, {-3, -8, 0, 1.2, 4, 1.2, 0x94a84c, 0, 0, 0, -.75}, {-4.2, 0, 0, .4, 18, .4, 0xefe8d6}}, .tilt = {0, -.3, 0}, .description = "按住{use}拉弓，放開射出；需要竹箭"});
-  add<Item>({.key = "arrow", .name = "竹箭", .category = Tool, .model = {{0, 0, 0, .9, 14, .9, 0xb5c766}, {0, 7.6, 0, 2, 2.6, 1, 0x7a838e}, {0, -6, 0, 3, 3, .5, 0x3167c9}, {0, -6, 0, .5, 3, 3, 0xeef3fb}}, .tilt = {0, .3, -.75}});
+  add<ArrowItem>({.key = "arrow", .name = "竹箭", .category = Tool, .model = {{0, 0, 0, .9, 14, .9, 0xb5c766}, {0, 7.6, 0, 2, 2.6, 1, 0x7a838e}, {0, -6, 0, 3, 3, .5, 0x3167c9}, {0, -6, 0, .5, 3, 3, 0xeef3fb}}, .tilt = {0, .3, -.75}});
   add<FishingRodItem>({.key = "rod", .name = "竹釣竿", .category = Tool, .maxStack = 1, .model = {{-2, -1, 0, 1.2, 17, 1.2, 0xb5c766, 0, 0, 0, -.5}, {-5.2, -6.6, 0, 1.7, 5, 1.7, 0x7a4a2c, 0, 0, 0, -.5}, {2.1, 1.4, 0, .35, 10, .35, 0xefe8d6}, {2.1, -4.2, 0, 1.6, 1.8, 1.6, 0xe0402c}, {2.1, -5.6, 0, 1.4, 1, 1.4, 0xf6f3ea}}, .tilt = {0, -.3, 0}, .description = "對著水面按{use}拋竿，浮標沉下去時再按一次"});
 }
 

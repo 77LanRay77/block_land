@@ -387,6 +387,17 @@ void AudioEngine::playAt(Sound s, const Vec3& at, const SoundOptions& o) {
   impl_->enqueue(v);
 }
 
+void AudioEngine::playNote(Instrument instrument, int note, const Vec3& at, const SoundOptions& o) {
+  Impl::Voice v;
+  v.clip = impl_->bank->note(instrument, std::clamp(note, 0, SoundBank::kNotes - 1));
+  v.volume = o.volume;
+  v.step = o.pitch;
+  v.range = o.range;
+  v.at = at;
+  v.spatial = true;
+  impl_->enqueue(v);
+}
+
 void AudioEngine::playBlock(BlockSound action, SoundType material, const Vec3& at, const SoundOptions& o) {
   Impl::Voice v;
   v.clip = impl_->bank->block(action, material, impl_->random.below(SoundBank::kVariants));

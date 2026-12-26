@@ -17,9 +17,10 @@ class EntityPainter {
   void boxes(const Affine& at, const std::vector<ModelBox>& list, const Shade& shade) { batch_.add(at, list, shade); }
   void box(const Affine& at, const ModelBox& b, const Shade& shade) { batch_.add(at, b, shade); }
   void model(const Affine& at, const Model& m, const Pose& pose, const Shade& shade) { batch_.add(at, m, pose, shade); }
-  void block(BlockId id, const Vec3& center, double yaw, double scale, const Shade& shade) {
+  // cell：這個方塊屬於世界裡的哪一格（活塞推動中的方塊），明暗才會和旁邊的地形一致
+  void block(BlockId id, const Vec3& center, double yaw, double scale, const Shade& shade, std::optional<BlockPos> cell = {}) {
     const Vec3 p = center - eye_;
-    frame_.blocks.push_back({id, Mat4::trs(p.x, p.y, p.z, yaw, 0, 0, scale), shade.sky, shade.block});
+    frame_.blocks.push_back({id, Mat4::trs(p.x, p.y, p.z, yaw, 0, 0, scale), shade.sky, shade.block, cell});
   }
   void light(const Vec3& at, double radius) { lights_.push_back({at, radius}); }
 

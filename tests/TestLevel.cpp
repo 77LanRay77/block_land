@@ -40,7 +40,7 @@ void TestLevel::run(double seconds, const PlayerInput& input) {
   for (double t = 0; t < seconds - 1e-9; t += kStep) {
     level_->stream(5, 3);
     level_->update(kStep, in);
-    in.jumpPressed = in.attackPressed = in.usePressed = in.pick = in.drop = in.dropAll = false;  // 「按下」只發生在第一幀
+    in.jumpPressed = in.attackPressed = in.usePressed = in.pick = in.drop = in.dropAll = in.swapHands = false;  // 「按下」只發生在第一幀
     in.turn = in.tilt = 0;
     in.slot = -1;
     in.scroll = 0;

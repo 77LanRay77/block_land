@@ -28,6 +28,15 @@ bool plant(const ItemUse& use, BlockId sprout) {
 
 bool BlockItem::use(const ItemUse& use) const { return use.target && use.level.placeBlock(*this, block_, *use.target); }
 
+bool BlockItem::launch(const ItemLaunch& out) const {
+  if (block_ != block::cracker) return false;
+  out.level.entities().spawn<PrimedCracker>(out.mouth - Vec3{0, .4, 0}, 3.2, out.direction * 7 + Vec3{0, 2, 0});
+  out.level.audio().playAt(Sound::Fuse, out.mouth);
+  return true;
+}
+
+bool DustItem::use(const ItemUse& use) const { return use.target && use.level.placeBlock(*this, placed_, *use.target); }
+
 bool SeedItem::use(const ItemUse& use) const { return plant(use, sprout_); }
 
 bool FoodItem::use(const ItemUse& use) const {
@@ -64,6 +73,14 @@ bool BowItem::use(const ItemUse& use) const {
   return true;
 }
 
+bool ArrowItem::launch(const ItemLaunch& out) const {
+  Random& r = out.level.random();
+  const Vec3 scatter{r.range(-.5, .5), r.range(-.2, .8), r.range(-.5, .5)};
+  out.level.entities().spawn<Arrow>(out.mouth, out.direction * 24 + scatter, 6., true);
+  out.level.audio().playAt(Sound::BowShoot, out.mouth, {.7, 1.1});
+  return true;
+}
+
 bool FishingRodItem::use(const ItemUse& use) const {
   Player& p = use.player;
   if (Bobber* b = p.bobber()) {
@@ -85,19 +102,44 @@ bool TubeItem::use(const ItemUse& use) const {
   return true;
 }
 
-bool WaterTubeItem::use(const ItemUse& use) const {
-  if (!use.target) return false;
-  World& w = use.level.world();
-  const BlockPos p = placementCell(w, *use.target);
-  if (!w.blockAt(p).replaceable()) return false;
-  if (w.blockAt(p).fluid() == Fluid::Lava) {
-    w.set(p, w.blockAt(p).fluidLevel() == 0 ? block::basalt : block::stone);
-    use.level.onFizz(p);
+bool TubeItem::launch(const ItemLaunch& out) const {
+  World& w = out.level.world();
+  const Block& front = w.blockAt(out.front);
+  if (front.fluid() != Fluid::Water || front.fluidLevel() != 0 || !front.replaceable()) return false;
+  w.set(out.front, block::air);
+  out.level.audio().playAt(Sound::Pour, out.mouth, {.8, 1.2});
+  out.level.entities().dropItem(out.mouth, ItemRegistry::get().stack("tube_water"));
+  return true;
+}
+
+namespace {
+
+// 把水倒進一格；澆在岩漿上會凝固
+bool pour(Level& level, BlockPos p) {
+  World& w = level.world();
+  const Block& there = w.blockAt(p);
+  if (!there.replaceable()) return false;
+  if (there.fluid() == Fluid::Lava) {
+    w.set(p, there.fluidLevel() == 0 ? block::basalt : block::stone);
+    level.onFizz(p);
   } else {
-    if (const BlockId old = w.get(p); old && w.blockAt(p).fluid() == Fluid::None) use.level.onBlockBroken(p, old, false);
+    if (there.id() && there.fluid() == Fluid::None) level.onBlockBroken(p, there.id(), false);
     w.set(p, block::water);
   }
-  use.level.audio().playAt(Sound::Pour, p.center());
+  level.audio().playAt(Sound::Pour, p.center());
+  return true;
+}
+
+}  // namespace
+
+bool WaterTubeItem::launch(const ItemLaunch& out) const {
+  if (!pour(out.level, out.front)) return false;
+  out.level.entities().dropItem(out.mouth, ItemRegistry::get().stack("tube"));
+  return true;
+}
+
+bool WaterTubeItem::use(const ItemUse& use) const {
+  if (!use.target || !pour(use.level, placementCell(use.level.world(), *use.target))) return false;
   use.player.consumeHeld();
   if (!use.player.building()) use.player.takeOrDrop(ItemRegistry::get().stack("tube"));
   return true;
@@ -111,6 +153,22 @@ bool SkyLanternItem::use(const ItemUse& use) const {
   use.level.audio().playAt(Sound::Lantern, at);
   use.level.report({GameEvent::Type::LanternFlown});
   p.consumeHeld();
+  return true;
+}
+
+bool SkyLanternItem::launch(const ItemLaunch& out) const {
+  if (out.level.world().blockAt(out.front).solid()) return false;
+  out.level.entities().spawn<SkyLantern>(out.front.center() - Vec3{0, .4, 0}, yawToward(out.direction.x, out.direction.z));
+  out.level.audio().playAt(Sound::Lantern, out.mouth);
+  out.level.report({GameEvent::Type::LanternFlown});
+  return true;
+}
+
+bool FireworkItem::launch(const ItemLaunch& out) const {
+  Random& r = out.level.random();
+  const Vec3 drift{r.range(-.8, .8), 4, r.range(-.8, .8)};
+  out.level.entities().spawn<Rocket>(out.mouth, out.direction * 5 + drift, r.range(1.2, 1.7));
+  out.level.audio().playAt(Sound::Launch, out.mouth, {.range = 60});
   return true;
 }
 

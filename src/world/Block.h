@@ -21,12 +21,13 @@ struct BlockUse;
 
 using BlockId = u16;
 
-enum class RenderType : u8 { None, Cube, Leaves, Cross, Liquid, Model, Glass, Fence };
+enum class RenderType : u8 { None, Cube, Leaves, Cross, Liquid, Model, Glass, Fence, Wire };
 enum class ToolType : u8 { None, Pick, Axe, Shovel, Blade, Hoe };
 enum class SoundType : u8 { Stone, Grass, Soil, Wood, Sand, Gravel, Leaf, Glass, Snow, Cloth, Metal, Water };
-enum class BlockCategory : u8 { Nature, Build, Utility };
+enum class BlockCategory : u8 { Nature, Build, Utility, Signal };
 enum class Tint : u8 { None, Grass, Foliage };
 enum class Fluid : u8 { None, Water, Lava, Spring };
+enum class Push : u8 { Move, Break, Never };  // 被活塞推到時：跟著移動、碎掉、推不動
 enum class Direction : u8 { East, West, South, North };
 
 inline constexpr std::array<Direction, 4> kDirections = {Direction::East, Direction::West, Direction::South, Direction::North};
@@ -39,6 +40,13 @@ inline BlockPos neighbor(BlockPos p, Direction d) { return p.offset(kDirX[static
 
 // 六個面：0 東 1 西 2 上 3 下 4 南 5 北
 inline constexpr int kFaceNormal[6][3] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+inline constexpr const char* kFaceSuffix[6] = {"e", "w", "u", "d", "s", "n"};
+
+constexpr int oppositeFace(int face) { return face ^ 1; }
+constexpr int faceOf(Direction d) { return static_cast<int>(d) < 2 ? static_cast<int>(d) : static_cast<int>(d) + 2; }
+inline std::optional<Direction> horizontal(int face) { return face == 2 || face == 3 ? std::nullopt : std::optional(static_cast<Direction>(face < 2 ? face : face - 2)); }
+inline Vec3 normalOf(int face) { return {double(kFaceNormal[face][0]), double(kFaceNormal[face][1]), double(kFaceNormal[face][2])}; }
+inline BlockPos step(BlockPos p, int face) { return p.offset(kFaceNormal[face][0], kFaceNormal[face][1], kFaceNormal[face][2]); }
 
 // 模型用的小方塊，單位 1/16 格
 struct BlockBox {
@@ -46,6 +54,7 @@ struct BlockBox {
   std::string texture = {};  // 空字串代表沿用方塊本身的貼圖
   int glow = 0;
 };
+inline AABB boxAt(BlockPos p, const BlockBox& b) { return {p.x + b.x0 / 16., p.y + b.y0 / 16., p.z + b.z0 / 16., p.x + b.x1 / 16., p.y + b.y1 / 16., p.z + b.z1 / 16.}; }
 
 // 六面貼圖的描述
 class FaceTextures {
@@ -120,6 +129,7 @@ struct BlockProps {
   bool topOnly = false;
   std::string fluff = {};       // 蓬鬆樹葉貼圖
   std::string base = {};        // 變體所屬的主方塊
+  std::string item = {};        // 對應的物品；空字串代表和（主）方塊同名
   BlockCategory category = BlockCategory::Nature;
   std::optional<std::vector<DropRule>> drops = std::nullopt;  // 未指定時掉落自己
 };
@@ -131,6 +141,9 @@ struct PlacementContext {
   Direction look;   // 玩家水平面向
   int face;         // 點擊到的面
   Vec3 hit;         // 命中點（世界座標）
+  Vec3 gaze;        // 玩家的視線
+
+  int gazeFace() const;  // 視線最接近六個面的哪一個方向
 };
 
 class Block {
@@ -169,7 +182,17 @@ class Block {
   virtual std::optional<Vec3> flamePosition() const { return std::nullopt; }
   virtual bool climbable() const { return false; }
   virtual bool isLog() const { return false; }
+  virtual Push push() const;                               // 被活塞推到時
   virtual bool sturdyTop() const { return props_.opaque || props_.render == RenderType::Glass || props_.render == RenderType::Fence; }  // 頂面撐得住火把
+
+  // ── 訊號：規則見 Signal.h ──
+  virtual int signal(const World&, BlockPos, int /*face*/) const { return 0; }        // 往 face 那一側送出多強的訊號
+  virtual int strongSignal(const World&, BlockPos, int /*face*/) const { return 0; }  // 其中能讓那一側的實心方塊帶電的部分
+  virtual bool conducts() const { return props_.opaque; }  // 帶電之後，會再轉給四周的機關
+  virtual bool sendsSignal() const { return false; }
+  virtual bool readsSignal() const { return false; }
+  virtual int wireSides() const { return readsSignal() ? 0xF : 0; }  // 哪幾側接得上硃砂線（第 n 位元代表第 n 個 Direction）
+  virtual int watchedFace() const { return -1; }           // 盯著哪一側的變化（偵測器）
 
   bool canHarvest(const ToolInfo* tool) const { return props_.tier == 0 || (tool && tool->type == props_.tool && tool->tier >= props_.tier); }
   double digSeconds(const ToolInfo* tool) const;
@@ -193,9 +216,13 @@ struct MeshBox {
 
 // 編譯成平坦陣列，讓網格、光照、碰撞等熱迴圈不必呼叫虛擬函式
 struct BlockTables {
-  static constexpr int kMax = 256;
+  static constexpr int kMax = 1024;
   std::array<RenderType, kMax> render{};
   std::array<u8, kMax> opaque{}, occluder{}, solid{}, opacity{}, emission{}, glow{}, sway{}, fluid{}, level{}, leaf{}, log{}, cutout{}, jitter{}, replaceable{}, topOnly{}, connects{};
+  std::array<u8, kMax> sends{}, reads{}, conducts{}, wireSides{};
+  std::array<u8, kMax> wire{};     // 硃砂線的強度加一；0 代表不是硃砂線
+  std::array<u8, kMax> watches{};  // 偵測器盯著的面加一
+  std::array<BlockId, kMax> group{};  // 主方塊的編號：同一種東西的各種狀態相同
   std::array<Tint, kMax> tint{};
   std::array<std::array<u16, 6>, kMax> textures{};
   std::array<int, kMax> fluff{}, cross{};
@@ -224,6 +251,7 @@ class BlockRegistry {
   void registerFluids();
   void registerBuilding();
   void registerUtilities();
+  void registerSignals();
   void compile();
   u16 intern(const std::string& texture);
 
@@ -240,13 +268,17 @@ inline const Block& blockOf(BlockId id) { return BlockRegistry::get()[id]; }
 namespace block {
 inline constexpr BlockId air = 0;
 inline BlockId grass, soil, farmland, farmlandWet, stone, slate, marble, basalt, coralstone, mossrock, sand, blacksand, gravel, clay, snow, snowgrass, ice, core;
-inline BlockId dawnOre, cypressLeaves, camphorLeaves, cherryLeaves, bamboo, bambooTop;
+inline BlockId dawnOre, cinnabarOre, cypressLeaves, camphorLeaves, cherryLeaves, bamboo, bambooTop;
 inline BlockId tallgrass, fern, silvergrass, lily, azalea, hydrangea, daylily, mushroom, glowcap, crystal, wildYam, petals, teabush, teabushCut;
 inline BlockId seagrass, coralRed, coralGold, coralBlue, water, lava, spring;
 inline BlockId dawnLamp, beacon, beaconLit, cracker;
+inline BlockId wire;    // 強度 0 的硃砂線；其餘 15 種依強度接在後面
+inline BlockId moving;  // 活塞推動中的方塊
 }  // namespace block
 
 // 需要模型的方塊以「朝南」為準設計，再旋轉到其他方向
 std::vector<BlockBox> rotated(const std::vector<BlockBox>& boxes, Direction d);
+// 以「放在地上」為準設計的零件，改成貼著 support 那一面；貼在牆上時，原本的 +z 轉為朝上
+std::vector<BlockBox> attached(const std::vector<BlockBox>& boxes, int support, bool alongX = false);
 
 }  // namespace fy

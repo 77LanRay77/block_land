@@ -12,7 +12,7 @@ void Physics::collect(const AABB& a) const {
         const BlockId id = world_.get(x, y, z);
         if (!t.solid[id]) continue;
         const RenderType render = t.render[id];
-        if (render != RenderType::Model && render != RenderType::Fence) {
+        if (render == RenderType::Cube || render == RenderType::Leaves || render == RenderType::Glass) {
           hits_.push_back({double(x), double(y), double(z), x + 1.0, y + 1.0, z + 1.0});
           continue;
         }

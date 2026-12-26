@@ -246,10 +246,12 @@ void Renderer::drawBlocks(const std::vector<BlockModel>& list) {
     p.use();
     if (cut) glDisable(GL_CULL_FACE);
     else glEnable(GL_CULL_FACE);
-    const GLint model = p.uniform("uModel"), light = p.uniform("uL");
+    const GLint model = p.uniform("uModel"), light = p.uniform("uL"), cell = p.uniform("uCell");
     for (const BlockModel& b : list) {
       glUniformMatrix4fv(model, 1, GL_FALSE, b.transform.m.data());
       glUniform2f(light, float(b.sky), float(b.light));
+      if (b.cell) glUniform4f(cell, float(floorMod(b.cell->x, 1024)), float(b.cell->y), float(floorMod(b.cell->z, 1024)), 1);
+      else glUniform4f(cell, 0, 0, 0, 0);
       TerrainRenderer::drawMesh(*terrain_.blockMesh(b.block), cut ? Stream::Cutout : Stream::Solid, cut ? Stream::Detail : Stream::Solid);
     }
   }

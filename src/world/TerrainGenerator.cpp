@@ -32,7 +32,36 @@ struct Ore {
 };
 constexpr Ore kOres[] = {{"coal_ore", 13, 11, 18, 118}, {"copper_ore", 9, 8, 12, 88}, {"iron_ore", 9, 7, 6, 66}, {"sulfur_ore", 4, 6, 5, 56}, {"dawn_ore", 3, 4, 5, 34}, {"jade_ore", 3, 4, 4, 28}, {"gravel", 3, 26, 20, 90}, {"clay", 1, 20, 34, 60}};
 
+// 後來才加入的礦石：另外撒，不動到上面那些礦脈的亂數，舊世界挖過的地方才對得上
+constexpr Ore kCinnabar{"cinnabar_ore", 6, 7, 5, 52};
+
 bool isRock(BlockId id) { return id == block::stone || id == block::slate || id == block::marble || id == block::basalt; }
+
+// 在岩石裡隨機走動，留下一條條礦脈
+void scatter(const Ore& ore, Random& r, ChunkData& out) {
+  const BlockId id = BlockRegistry::get().find(ore.key);
+  for (int t = 0; t < ore.tries; t++) {
+    int x = static_cast<int>(1 + r.next() * 14);
+    const double u = r.next(), v = r.next();
+    int y = static_cast<int>(ore.y0 + (u + v) * .5 * (ore.y1 - ore.y0));
+    int z = static_cast<int>(1 + r.next() * 14);
+    const int n = static_cast<int>(ore.size * (.5 + r.next() * .8));
+    for (int i = 0; i < n; i++) {
+      if (x >= 0 && x < 16 && z >= 0 && z < 16 && y > 2) {
+        BlockId& cell = out.blocks[blockIndex(x, y, z)];
+        if (isRock(cell)) cell = id;
+      }
+      switch (r.below(6)) {
+        case 0: x++; break;
+        case 1: x--; break;
+        case 2: z++; break;
+        case 3: z--; break;
+        case 4: y++; break;
+        default: y--;
+      }
+    }
+  }
+}
 
 // 每個生態區長什麼樹、機率多少
 std::optional<std::pair<TreeKind, double>> treeFor(Biome b) {
@@ -308,6 +337,7 @@ ChunkData TerrainGenerator::generate(ChunkPos pos) {
   fillColumns(pos, out);
   placeOres(pos, out);
   decorateCaves(pos, out);
+  placeCinnabar(pos, out);
   LandmarkCanvas canvas(out, pos);
   for (const LandmarkSite& s : landmarksIn(pos.x * 16 - 11, pos.z * 16 - 11, pos.x * 16 + 26, pos.z * 16 + 26)) s.type->build(s, canvas, seed_);
   plantTrees(pos, out);
@@ -440,30 +470,12 @@ void TerrainGenerator::fillColumns(ChunkPos pos, ChunkData& out) {
 
 void TerrainGenerator::placeOres(ChunkPos pos, ChunkData& out) const {
   Random r(hash2(pos.x, pos.z, seed_ ^ 0x0e5));
-  for (const Ore& ore : kOres) {
-    const BlockId id = BlockRegistry::get().find(ore.key);
-    for (int t = 0; t < ore.tries; t++) {
-      int x = static_cast<int>(1 + r.next() * 14);
-      const double u = r.next(), v = r.next();
-      int y = static_cast<int>(ore.y0 + (u + v) * .5 * (ore.y1 - ore.y0));
-      int z = static_cast<int>(1 + r.next() * 14);
-      const int n = static_cast<int>(ore.size * (.5 + r.next() * .8));
-      for (int i = 0; i < n; i++) {
-        if (x >= 0 && x < 16 && z >= 0 && z < 16 && y > 2) {
-          BlockId& cell = out.blocks[blockIndex(x, y, z)];
-          if (isRock(cell)) cell = id;
-        }
-        switch (r.below(6)) {
-          case 0: x++; break;
-          case 1: x--; break;
-          case 2: z++; break;
-          case 3: z--; break;
-          case 4: y++; break;
-          default: y--;
-        }
-      }
-    }
-  }
+  for (const Ore& ore : kOres) scatter(ore, r, out);
+}
+
+void TerrainGenerator::placeCinnabar(ChunkPos pos, ChunkData& out) const {
+  Random r(hash2(pos.x, pos.z, seed_ ^ 0xC1A));
+  scatter(kCinnabar, r, out);
 }
 
 // 洞穴地面的發光植物與晶簇

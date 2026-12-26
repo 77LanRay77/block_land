@@ -15,11 +15,16 @@ enum class Sound : u8 {
   // 道具與環境
   Fizz, BowDraw, BowShoot, ArrowHit, Fuse, Boom, Launch, Burst, Lantern, Row, Plop, Bite, Reel,
   DoorOpen, DoorClose, ChestOpen, ChestClose, Kindle, Crystal, Beacon, Thunder,
+  // 機關
+  Switch, PistonOut, PistonIn, Dispense, Empty,
   Count
 };
 
 // 每種材質都有這四個動作的聲音
 enum class BlockSound : u8 { Step, Dig, Break, Place, Count };
+
+// 旋律與音磚用的樂器：古箏、竹笛、小鐘琴
+enum class Instrument : u8 { Zither, Flute, Bell, Count };
 
 struct SoundOptions {
   double volume = 1;

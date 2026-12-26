@@ -17,7 +17,8 @@ class BlockInteractor {
   virtual void touchBeacon(BlockPos) = 0;
   virtual void ignite(BlockPos) = 0;
   virtual void harvestTea(BlockPos) = 0;
-  virtual void doorMoved(BlockPos, bool open) = 0;
+  virtual void openDispenser(BlockPos) = 0;
+  virtual void hint(const std::string&) = 0;
 };
 
 struct BlockUse {
@@ -58,6 +59,7 @@ class LeavesBlock : public Block {
  public:
   using Block::Block;
   std::vector<ItemDrop> drops(const ToolInfo*, Random&) const override;
+  Push push() const override { return Push::Break; }
 };
 
 // ── 需要底部支撐的方塊：花草、火把、作物… ──
@@ -69,6 +71,7 @@ class SupportedBlock : public Block {
   bool canSurvive(const World&, BlockPos) const override;
   void onNeighborChanged(World&, BlockPos) const override;
   BlockId stateForPlacement(const PlacementContext&) const override;
+  Push push() const override { return Push::Break; }
 
  protected:
   virtual bool canStandOn(BlockId below) const;
@@ -223,6 +226,7 @@ class KilnBlock : public Block {
   Direction facing() const { return facing_; }
   BlockId withLit(bool lit) const;
   bool sturdyTop() const override { return true; }
+  Push push() const override { return Push::Never; }  // 裡面有東西，推不動
 
  private:
   Direction facing_;
@@ -235,6 +239,7 @@ class ChestBlock : public Block {
   BlockId stateForPlacement(const PlacementContext&) const override;
   bool usable() const override { return true; }
   bool onUse(const BlockUse&) const override;
+  Push push() const override { return Push::Never; }
 };
 
 class MatBlock : public Block {  // 草蓆，占兩格
@@ -245,25 +250,36 @@ class MatBlock : public Block {  // 草蓆，占兩格
   void afterPlaced(World&, BlockPos) const override;
   bool usable() const override { return true; }
   bool onUse(const BlockUse&) const override;
+  Push push() const override { return Push::Break; }
 
  private:
   Direction dir_;  // 由腳到頭
   bool head_;
 };
 
-class DoorBlock : public Block {  // 木門，占上下兩格
+class DoorBlock : public Block {  // 占上下兩格
  public:
-  DoorBlock(BlockProps p, Direction d, bool upper, bool open) : Block(std::move(p)), dir_(d), upper_(upper), open_(open) {}
+  struct State {
+    Direction dir = Direction::East;
+    bool upper = false, open = false;
+    bool powered = false;  // 四周有訊號；訊號來的時候打開，消失時關上
+  };
+  static std::string keyOf(const std::string& item, const State& state, bool byHand);
+
+  DoorBlock(BlockProps p, const State& state, bool byHand) : Block(std::move(p)), state_(state), byHand_(byHand) {}
   void onNeighborChanged(World&, BlockPos) const override;
   BlockId stateForPlacement(const PlacementContext&) const override;
   void afterPlaced(World&, BlockPos) const override;
-  bool usable() const override { return true; }
+  bool usable() const override { return byHand_; }
   bool onUse(const BlockUse&) const override;
+  bool readsSignal() const override { return true; }
+  Push push() const override { return Push::Break; }
 
  private:
-  BlockId variant(bool upper, bool open) const;
-  Direction dir_;
-  bool upper_, open_;
+  BlockId variant(bool upper, bool open, bool powered) const;
+  void change(World& world, BlockPos lower, bool open, bool powered) const;  // 上下兩半一起換
+  State state_;
+  bool byHand_;  // 木門可以用手開，鐵門只聽訊號
 };
 
 class BeaconBlock : public Block {
@@ -276,6 +292,8 @@ class BeaconBlock : public Block {
 class CrackerBlock : public Block {
  public:
   using Block::Block;
+  void onNeighborChanged(World&, BlockPos) const override;  // 收到訊號也會點燃
+  bool readsSignal() const override { return true; }
   bool usable() const override { return true; }
   bool onUse(const BlockUse&) const override;
 };

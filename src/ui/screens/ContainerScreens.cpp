@@ -2,6 +2,7 @@
 
 #include "game/Game.h"
 #include "item/ItemRegistry.h"
+#include "world/SignalBlocks.h"
 
 namespace fy {
 
@@ -93,7 +94,8 @@ void ContainerScreen::slot(Ui& ui, const Rect& r, Inventory& items, int index, c
     ui.audio().play(Sound::Pop, {.35, 1.4});
   }
   for (int i = 0; i < Player::kHotbar; i++)
-    if (ui.pressed(slotAction(i))) swapWithHotbar(s, i, rules);
+    if (ui.pressed(slotAction(i))) swapWith(s, player().inventory()[i], rules);
+  if (ui.pressed(GameAction::SwapHands)) swapWith(s, player().offhand()[0], rules);
   if (s && ui.pressedOrRepeated(GameAction::Drop)) throwAway(s, ui.shift());
 }
 
@@ -194,8 +196,7 @@ void ContainerScreen::rightClick(ItemStack& s, const SlotRules& rules) {
   if (--cursor_.count <= 0) cursor_ = {};
 }
 
-void ContainerScreen::swapWithHotbar(ItemStack& s, int slot, const SlotRules& rules) {
-  ItemStack& other = player().inventory()[slot];
+void ContainerScreen::swapWith(ItemStack& s, ItemStack& other, const SlotRules& rules) {
   if (&other == &s) return;
   if (other && (rules.takeOnly || (rules.accepts && !rules.accepts(*other.item)))) return;
   std::swap(s, other);
@@ -215,24 +216,63 @@ void ContainerScreen::gather(Inventory& items) {
   if (&items != &player().inventory()) collect(player().inventory());
 }
 
-void ContainerScreen::grid(Ui& ui, double x, double y, Inventory& items, int first, int last) {
+void ContainerScreen::grid(Ui& ui, double x, double y, Inventory& items, int first, int last, int columns) {
   for (int i = first; i < last; i++) {
-    const int column = (i - first) % kColumns, row = (i - first) / kColumns;
+    const int column = (i - first) % columns, row = (i - first) / columns;
     slot(ui, {x + column * (kCell + kGap), y + row * (kCell + kGap), kCell, kCell}, items, i);
   }
 }
 
 void ContainerScreen::drawBackpack(Ui& ui, const Rect& at) {
   Inventory& bag = player().inventory();
+  const Rect hotbar{at.x, at.y + gridHeight(3) + 14, gridWidth(), kCell};
   grid(ui, at.x, at.y, bag, Player::kHotbar, Player::kSlots);
-  grid(ui, at.x, at.y + gridHeight(3) + 14, bag, 0, Player::kHotbar);
+  grid(ui, hotbar.x, hotbar.y, bag, 0, Player::kHotbar);
+  drawOffhand(ui, hotbar);
+}
+
+// 副手只有一格，掛在面板左側，和快捷欄排在同一列
+void ContainerScreen::drawOffhand(Ui& ui, const Rect& hotbar) {
+  constexpr double kPanelEdge = 32, kPad = 11, kTitle = 26;  // kPanelEdge：格子到面板邊緣的距離
+  const Rect side{hotbar.x - kPanelEdge - 8 - kCell - kPad * 2, hotbar.y - kTitle, kCell + kPad * 2, kTitle + kCell + kPad};
+  const Rect cell{side.x + kPad, hotbar.y, kCell, kCell};
+  overPanel_ = overPanel_ || side.contains(ui.mouse());
+  UiRenderer& d = ui.draw();
+  d.glow(side.shifted(0, 4), Color(0, .02, .03, .45), 12);
+  d.gradient(side, Color(0x143336, .95), Color(0x0a1f22, .97), 7);
+  d.border(side, paper.withAlpha(.2), 1.5, 7);
+  ui.text("副手", side.cx(), side.y + kTitle / 2 + 1, {.size = 13, .color = muted, .align = Align::Center, .spacing = 1});
+  slot(ui, cell, player().offhand(), 0);
+  if (ui.hovered(cell) && !player().offhand()[0] && !cursor_) ui.tip("副手", ui.explain("放火把、食物或方塊，主手沒事做時就會用它。指著任何一格按{swap_hands}可以對調"));
 }
 
 void ContainerScreen::sortButton(Ui& ui, const Rect& r, Inventory& items, int first, int last) {
   if (ui.button("整理", r, ButtonStyle::Quiet)) items.sort(first, last);
 }
 
-// ───────────────────────── 木箱 ─────────────────────────
+// ───────────────────────── 木箱與發射器 ─────────────────────────
+
+void StorageScreen::quickMove(Inventory& from, int index) {
+  Inventory &bag = player().inventory(), &box = storage();
+  if (&from == &box) moveInto(box, index, bag, 0, bag.size());
+  else moveInto(from, index, box, 0, box.size());
+}
+
+StorageScreen::Areas StorageScreen::drawFrame(Ui& ui, const std::string& title) {
+  Inventory &bag = player().inventory(), &box = storage();
+  const Rect all = Rect::centered(ui.draw().width() / 2, ui.draw().height() / 2, gridWidth() + 64, 596);
+  panel(ui, all);
+  Rect r = all.inset(32, 28);
+  Rect head = r.cutTop(34, 14);
+  ui.heading(title, head);
+  sortButton(ui, head.cutRight(70, 8), box, 0, box.size());
+  const Rect slots = r.cutTop(gridHeight(3), 24);
+  Rect second = r.cutTop(34, 14);
+  ui.heading("背包", second);
+  sortButton(ui, second.cutRight(70), bag, Player::kHotbar, bag.size());
+  drawBackpack(ui, r);
+  return {head, slots};
+}
 
 bool ChestScreen::stillValid() const { return within(pos_) && dynamic_cast<const ChestBlock*>(&level().world().blockAt(pos_)); }
 
@@ -241,33 +281,32 @@ void ChestScreen::onClosed() {
   if (game_.level()) level().audio().playAt(Sound::ChestClose, pos_.center());
 }
 
-void ChestScreen::quickMove(Inventory& from, int index) {
-  Inventory &bag = player().inventory(), &box = level().chestAt(pos_).items();
-  if (&from == &bag) moveInto(bag, index, box, 0, box.size());
-  else moveInto(box, index, bag, 0, bag.size());
-}
-
 void ChestScreen::drawContents(Ui& ui) {
-  UiRenderer& d = ui.draw();
-  Inventory &bag = player().inventory(), &box = level().chestAt(pos_).items();
-  const Rect all = Rect::centered(d.width() / 2, d.height() / 2, gridWidth() + 64, 596);
-  panel(ui, all);
-  Rect r = all.inset(32, 28);
-  Rect head = r.cutTop(34, 14);
-  ui.heading("木箱", head);
-  sortButton(ui, head.cutRight(70, 8), box, 0, box.size());
+  Inventory &bag = player().inventory(), &box = storage();
+  auto [head, slots] = drawFrame(ui, "木箱");
   if (ui.button("全部拿取", head.cutRight(100, 8), ButtonStyle::Quiet))
     for (int i = 0; i < box.size(); i++)
       if (box[i]) moveInto(box, i, bag, 0, bag.size());
   if (ui.button("放入同類", head.cutRight(100), ButtonStyle::Quiet))
     for (int i = Player::kHotbar; i < bag.size(); i++)
       if (bag[i] && box.has(*bag[i].item)) moveInto(bag, i, box, 0, box.size());
-  const Rect top = r.cutTop(gridHeight(3), 24);
-  grid(ui, top.x, top.y, box, 0, box.size());
-  Rect second = r.cutTop(34, 14);
-  ui.heading("背包", second);
-  sortButton(ui, second.cutRight(70), bag, Player::kHotbar, bag.size());
-  drawBackpack(ui, r);
+  grid(ui, slots.x, slots.y, box, 0, box.size());
+}
+
+bool DispenserScreen::stillValid() const { return within(pos_) && dynamic_cast<const DispenserBlock*>(&level().world().blockAt(pos_)); }
+
+void DispenserScreen::drawContents(Ui& ui) {
+  constexpr int kAcross = 3;
+  Inventory& box = storage();
+  const Rect slots = drawFrame(ui, "發射器").slots;
+  ui.draw().fill(slots.inset(0, -8), Color(0, 0, 0, .22), 5);
+  grid(ui, slots.x + 16, slots.y, box, 0, box.size(), kAcross);
+  // 說明寫在右邊空著的地方
+  const double x = slots.x + 16 + gridWidth(kAcross) + 28;
+  double y = slots.y + 18;
+  ui.text("每收到一次訊號，隨機送出一樣", x, y, {.size = 15});
+  y += 8;
+  for (const char* line : {"竹箭射出、爆竹點燃、煙火天燈升空", "裝水的竹筒倒水，空竹筒把水收回來", "其他東西丟到地上；前面有木箱、", "陶窯或發射器的話，就直接放進去"}) ui.text(line, x, y += 25, {.size = 13.5, .color = muted});
 }
 
 // ───────────────────────── 陶窯 ─────────────────────────
@@ -276,12 +315,13 @@ bool KilnScreen::stillValid() const { return within(pos_) && dynamic_cast<const 
 
 void KilnScreen::quickMove(Inventory& from, int index) {
   Inventory &bag = player().inventory(), &kiln = level().kilnAt(pos_).items();
-  if (&from != &bag) return moveInto(kiln, index, bag, 0, bag.size());
-  const Item& item = *bag[index].item;
-  auto open = [&](int slot) { return !kiln[slot] || (stacksWith(kiln[slot], bag[index]) && kiln[slot].count < item.maxStack()); };
-  if (RecipeBook::get().smelt(item) && open(KilnEntity::Input)) moveInto(bag, index, kiln, KilnEntity::Input, KilnEntity::Input + 1);
-  else if (item.fuelSeconds() > 0 && open(KilnEntity::Fuel)) moveInto(bag, index, kiln, KilnEntity::Fuel, KilnEntity::Fuel + 1);
-  else moveWithinBackpack(index);
+  if (&from == &kiln) return moveInto(kiln, index, bag, 0, bag.size());
+  const Item& item = *from[index].item;
+  auto open = [&](int slot) { return !kiln[slot] || (stacksWith(kiln[slot], from[index]) && kiln[slot].count < item.maxStack()); };
+  if (RecipeBook::get().smelt(item) && open(KilnEntity::Input)) moveInto(from, index, kiln, KilnEntity::Input, KilnEntity::Input + 1);
+  else if (item.fuelSeconds() > 0 && open(KilnEntity::Fuel)) moveInto(from, index, kiln, KilnEntity::Fuel, KilnEntity::Fuel + 1);
+  else if (&from == &bag) moveWithinBackpack(index);
+  else moveInto(from, index, bag, 0, bag.size());
 }
 
 void KilnScreen::drawContents(Ui& ui) {

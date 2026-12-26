@@ -106,6 +106,7 @@ class RecipeBook {
   void addFurniture();
   void addBuilding();
   void addGear();
+  void addSignals();
   void addSmelting();
 
   std::vector<std::unique_ptr<Recipe>> crafting_;

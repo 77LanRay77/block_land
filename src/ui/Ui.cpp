@@ -346,7 +346,7 @@ void Ui::tip(const std::string& title, const std::string& detail) {
 }
 
 void Ui::itemTip(const Item& item, const ItemStack* s) {
-  constexpr const char* kCategories[] = {"自然", "建材", "設施", "工具", "食物", "材料"};
+  constexpr const char* kCategories[] = {"自然", "建材", "設施", "機關", "工具", "食物", "材料"};
   tip_ = {{item.name(), paper, 17, FontWeight::Bold}, {kCategories[static_cast<int>(item.category())], jade, 12.5}};
   if (!item.description().empty()) tip_.push_back({explain(item.description()), muted, 14});
   auto number = [](double v) {

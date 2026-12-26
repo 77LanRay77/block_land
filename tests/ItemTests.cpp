@@ -56,6 +56,21 @@ TEST("整理背包不會弄丟東西") {
   }
 }
 
+TEST("整理背包時，同一類的東西排在一起，工具在最前面") {
+  Inventory bag(32);
+  const auto& items = ItemRegistry::get().all();
+  Random r(3);
+  for (int i = 0; i < 32; i++) bag[i] = {items[r.below(static_cast<int>(items.size()))].get(), 1};
+  bag[31] = stackOf("copper_pick", 1);
+  bag[30] = stackOf("lever", 1);
+  bag.sort(0, 32);
+  CHECK(bag[0].item->category() == ItemCategory::Tool);
+  std::set<ItemCategory> seen;
+  for (int i = 0; i < 32 && bag[i]; i++)
+    if (!i || bag[i].item->category() != bag[i - 1].item->category()) CHECK(seen.insert(bag[i].item->category()).second);
+  CHECK(seen.contains(ItemCategory::Signal));
+}
+
 TEST("從大自然出發，每一張配方都做得出來") {
   const ItemRegistry& items = ItemRegistry::get();
   std::set<const Item*> have;

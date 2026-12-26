@@ -66,6 +66,7 @@ class TerrainGenerator {
   void fillColumns(ChunkPos pos, ChunkData& out);
   void placeOres(ChunkPos pos, ChunkData& out) const;
   void decorateCaves(ChunkPos pos, ChunkData& out) const;
+  void placeCinnabar(ChunkPos pos, ChunkData& out) const;
   void plantTrees(ChunkPos pos, ChunkData& out);
   void coverSurface(ChunkPos pos, ChunkData& out) const;
 

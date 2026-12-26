@@ -34,6 +34,7 @@ class LevelObserver {
   virtual void openWorkbench(BlockPos) {}
   virtual void openKiln(BlockPos) {}
   virtual void openChest(BlockPos) {}
+  virtual void openDispenser(BlockPos) {}
   virtual void showToast(const std::string& /*title*/, const std::string& /*detail*/, const Item* /*icon*/) {}
   virtual void showHint(const std::string&) {}
   virtual void showBanner(const std::string& /*title*/, const std::string& /*detail*/) {}
@@ -85,6 +86,7 @@ class Level final : public BlockInteractor, public WorldListener {
   ItemStack craft(CraftingGrid& grid);  // 用掉格子裡的一份材料，回傳成品；擺得不成形就是空的
   ChestEntity& chestAt(BlockPos p);
   KilnEntity& kilnAt(BlockPos p);
+  DispenserEntity& dispenserAt(BlockPos p);
   void onItemGained(const Item& item, int count);
   void onPlayerDeath();
   void respawn();
@@ -92,7 +94,7 @@ class Level final : public BlockInteractor, public WorldListener {
   // ── 回饋 ──
   void report(const GameEvent& e);
   void toast(const std::string& title, const std::string& detail, const Item* icon) { observer_.showToast(title, detail, icon); }
-  void hint(const std::string& text) { observer_.showHint(text); }
+  void hint(const std::string& text) override { observer_.showHint(text); }
   void shake(double amount) { shake_ = std::min(1.2, shake_ + amount); }
   double shaking() const { return shake_; }
   void flash(const Vec3& at, double radius, double seconds) { flashes_.push_back({at, radius, seconds}); }
@@ -102,20 +104,28 @@ class Level final : public BlockInteractor, public WorldListener {
   void openWorkbench(BlockPos p) override { observer_.openWorkbench(p); }
   void openKiln(BlockPos p) override;
   void openChest(BlockPos p) override;
+  void openDispenser(BlockPos p) override;
   void sleepOn(BlockPos foot) override;
   void touchBeacon(BlockPos p) override;
   void ignite(BlockPos p) override;
   void harvestTea(BlockPos p) override;
-  void doorMoved(BlockPos p, bool open) override;
 
   // ── 世界事件（WorldListener） ──
   void onBlockBroken(BlockPos p, BlockId id, bool explosion) override;
   void onBlockFalling(BlockPos p, BlockId id) override;
   void onFizz(BlockPos p) override;
   void onBlockEntityRemoved(BlockPos p, BlockEntity& entity) override;
+  void onSwitched(BlockPos p, bool on) override;
+  void onDoorMoved(BlockPos p, bool open) override;
+  void onPistonMoved(BlockPos p, bool out) override;
+  void onPowered(BlockPos p, const Block& machine) override;
+  void onTriggered(BlockPos p, const Block& machine) override;
+  bool isSteppedOn(BlockPos p, bool livingOnly) override;
 
+  // 第 2 版多了副手，方塊對照表也能超過 256 種；舊版的存檔照樣讀得進來
+  static constexpr u32 kSaveVersion = 2;
   void save(ByteWriter& out) const;
-  void load(ByteReader& in);
+  void load(ByteReader& in, u32 version = kSaveVersion);
 
  private:
   struct Flash {
@@ -129,8 +139,13 @@ class Level final : public BlockInteractor, public WorldListener {
   void updateAmbience();
   void updateDiscoveries(double dt);
   void shatter(BlockPos p, BlockId id);  // 碎裂的粒子與聲音
+  void pressPlates();
+  void shoveEntities();                    // 活塞把擋在路上的人和東西推開
+  void dispense(BlockPos p, int face);
+  void playNote(BlockPos p, int note);
+  BlockEntity* facilityAt(BlockPos p);     // 這一格能不能收東西
   void saveEdits(ByteWriter& out) const;
-  void loadEdits(ByteReader& in);
+  void loadEdits(ByteReader& in, u32 version);
 
   LevelConfig config_;
   AudioEngine& audio_;

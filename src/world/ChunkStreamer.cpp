@@ -154,6 +154,7 @@ void ChunkStreamer::collectResults(double budgetMs) {
     c->light = std::move(m.result.light);
     c->state = Chunk::State::Live;
     c->dirtySections = c->urgentSections = 0;
+    world_.wakeSignals(c->pos);
     if (sink_)
       for (int s = 0; s < kSections; s++) sink_->uploadSection(*c, s, m.result.sections[s]);
   }

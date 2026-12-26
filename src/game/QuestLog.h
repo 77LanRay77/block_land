@@ -15,7 +15,7 @@ class ByteWriter;
 
 // 關卡裡發生的事；任務系統只看這些事件，不需要認識其他類別
 struct GameEvent {
-  enum class Type : u8 { Gathered, Crafted, Placed, Defeated, Fed, Born, Fished, Ate, Planted, Tilled, TeaPicked, Slept, Soaked, Rode, Climbed, ChestOpened, Ignited, Firework, LanternFlown, LighthouseFound, LighthouseLit, Count };
+  enum class Type : u8 { Gathered, Crafted, Placed, Defeated, Fed, Born, Fished, Ate, Planted, Tilled, TeaPicked, Slept, Soaked, Rode, Climbed, ChestOpened, Ignited, Firework, LanternFlown, LighthouseFound, LighthouseLit, Powered, Count };
   Type type;
   std::string subject = {};
   int count = 1;

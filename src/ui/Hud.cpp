@@ -155,6 +155,16 @@ void Hud::drawHotbar(Ui& ui, const Player& p) {
     if (ui.keys().bound(slotAction(i))) ui.text(ui.keys().shortLabel(slotAction(i)), r.x + 5, r.y + 9, {.size = 10.5, .color = paper.withAlpha(.4)});
     ui.stack(i == p.selected() ? r.inset(-1) : r.inset(3), p.inventory()[i]);
   }
+  if (const ItemStack& off = p.held(Hand::Off)) {  // 副手有東西時，排在快捷欄左邊
+    const Rect r{bar.x - 7 - 18 - kSlot, bar.y, kSlot, kSlot};
+    d.glow(r.inset(-6), Color(.02, .07, .08, .5), 12);
+    d.fill(r.inset(-7), Color(0x0c2224, .62), 6);
+    d.border(r.inset(-7), paper.withAlpha(.14), 1.2, 6);
+    d.fill(r, Color(0x061416, .5), 4);
+    d.border(r, jade.withAlpha(.45), 1.2, 4);
+    ui.stack(r.inset(3), off);
+    if (ui.keys().bound(GameAction::SwapHands)) ui.text(ui.keys().shortLabel(GameAction::SwapHands), r.x + 5, r.y + 9, {.size = 10.5, .color = paper.withAlpha(.5)});
+  }
   const Rect pick{bar.x + slide_ * (kSlot + kGap), bar.y, kSlot, kSlot};
   d.glow(pick, red.withAlpha(.25), 8);
   d.border(pick.inset(-3), Color(0xf0654a), 3, 5);

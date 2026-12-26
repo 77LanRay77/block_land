@@ -142,14 +142,24 @@ void SettingsScreen::onClosed() { game_.storeSettings(); }
 // ───────────────────────── 操作說明 ─────────────────────────
 
 void HelpScreen::draw(Ui& ui) {
-  using enum GameAction;
-  UiRenderer& d = ui.draw();
-  const Rect panel = Rect::centered(d.width() / 2, d.height() / 2, 940, 650);
+  const Rect panel = Rect::centered(ui.draw().width() / 2, ui.draw().height() / 2, 940, 684);
   ui.panel(panel);
   Rect r = panel.inset(42, 32);
-  ui.heading("操作說明", r.cutTop(36, 16));
+  Rect head = r.cutTop(36, 16);
+  ui.heading("操作說明", head);
+  constexpr const char* kTabs[] = {"操作", "機關"};
+  for (int i = 1; i >= 0; i--)
+    if (ui.tab(kTabs[i], head.cutRight(84, 8), tab_ == i)) tab_ = i;
   Rect foot = r.cutBottom(46, 10);
+  if (tab_ == 0) drawControls(ui, r);
+  else drawMachines(ui, r);
+  if (ui.button("更改按鍵", foot.cutLeft(170))) game_.open<KeyBindingScreen>();
+  if (ui.button("知道了", foot.cutRight(200), ButtonStyle::Primary)) close();
+}
 
+void HelpScreen::drawControls(Ui& ui, Rect r) {
+  using enum GameAction;
+  UiRenderer& d = ui.draw();
   struct Row {
     std::vector<std::string> keys;
     const char* what;
@@ -163,7 +173,7 @@ void HelpScreen::draw(Ui& ui) {
     return names;
   };
   const std::vector<Row> left = {{{keys.movement()}, "移動"}, {{"滑鼠"}, "轉動視角"}, {of(Jump), "跳躍；水裡往上游"}, {of(Sprint), "奔跑（或連按兩下前進）"}, {of(Crouch), "蹲下，不會掉下邊緣"}, {of(Attack), "挖掘、攻擊（按住）"}, {of(Use), "放置、使用、進食、拉弓"}, {of(Pick), "選取指著的方塊"}, {{keys.hotbar(), "滾輪"}, "切換手上的物品"}};
-  const std::vector<Row> right = {{of(Inventory), "背包與合成"}, {of(Journal), "旅人手記"}, {of(Drop), "丟出物品（加 Shift 整疊）"}, {of(Perspective), "切換第一、第三人稱"}, {of(HideHud), "隱藏介面"}, {of(Screenshot), "把畫面存成圖片"}, {of(Debug), "座標與效能資訊"}, {of(Fullscreen), "全螢幕"}, {{keys.label(Jump) + " ×2"}, "建造模式：起飛或降落"}};
+  const std::vector<Row> right = {{of(Inventory), "背包與合成"}, {of(Journal), "旅人手記"}, {of(Drop), "丟出物品（加 Shift 整疊）"}, {of(SwapHands), "和副手的東西交換"}, {of(Perspective), "切換第一、第三人稱"}, {of(HideHud), "隱藏介面"}, {of(Screenshot), "把畫面存成圖片"}, {of(Debug), "座標與效能資訊"}, {of(Fullscreen), "全螢幕"}, {{keys.label(Jump) + " ×2"}, "建造模式：起飛或降落"}};
   auto column = [&](Rect area, const std::vector<Row>& rows) {
     constexpr double kGap = 5;
     double widest = 0;  // 說明文字對齊在最寬的鍵帽後面
@@ -179,7 +189,7 @@ void HelpScreen::draw(Ui& ui) {
       ui.text(row.what, line.x + widest + 16, line.cy(), {.size = 15});
     }
   };
-  Rect body = r.cutTop(9 * 35, 8);
+  Rect body = r.cutTop(static_cast<double>(std::max(left.size(), right.size())) * 35, 8);
   column(body.cutLeft(body.w / 2), left);
   column(body, right);
 
@@ -188,8 +198,30 @@ void HelpScreen::draw(Ui& ui) {
   double y = r.y + 12;
   y += d.paragraph(ui.explain("合成：背包裡有 2×2 的格子，對木工台按{use}會有 3×3。點一下配方就會自動鋪好材料，也可以自己擺：左鍵放整疊、拖曳會平均分開，右鍵一次放一個。"), {r.x, y, r.w, 0}, note, 1.6) + 4;
   d.paragraph(ui.explain("只有觸控板也能玩：視角可以用{look_up} {look_down} {look_left} {look_right}轉動，其他動作都能改成順手的鍵。夜裡的霧魅怕光，隨身帶著火把，或躺上草蓆把黑夜睡過去。"), {r.x, y, r.w, 0}, note, 1.6);
-  if (ui.button("更改按鍵", foot.cutLeft(170))) game_.open<KeyBindingScreen>();
-  if (ui.button("知道了", foot.cutRight(200), ButtonStyle::Primary)) close();
+}
+
+// 機關的用法直接取自物品說明，新增的機關會自動出現在這裡
+void HelpScreen::drawMachines(Ui& ui, Rect r) {
+  UiRenderer& d = ui.draw();
+  const double used = d.paragraph("地底深處的紅色礦脈是硃砂，撒在地上會連成線。拉桿、按鈕、壓力板送出訊號，沿著線傳給燈、門和活塞；每走一格弱一級，最遠 15 格，接上延遲器又會補滿。訊號也能穿過一塊實心方塊，所以線可以藏在牆裡或地板下。", r.cutTop(0), {.size = 14.5, .color = muted}, 1.6);
+  r.cutTop(used, 14);
+
+  std::vector<const Item*> items;
+  for (const auto& i : ItemRegistry::get().all())
+    if (i->category() == ItemCategory::Signal) items.push_back(i.get());
+  std::ranges::stable_partition(items, [](const Item* i) { return !i->block(); });  // 硃砂是一切的起點，排在最前面
+  constexpr int kColumns = 2;
+  constexpr double kGap = 24, kRow = 47;
+  const std::size_t rows = (items.size() + kColumns - 1) / kColumns;
+  const Rect grid = ui.beginScroll("machines", r, static_cast<double>(rows) * kRow);
+  const double w = (grid.w - kGap * (kColumns - 1)) / kColumns;
+  for (std::size_t i = 0; i < items.size(); i++) {
+    const double x = grid.x + static_cast<double>(i / rows) * (w + kGap), y = grid.y + static_cast<double>(i % rows) * kRow;
+    d.item(*items[i], {x, y, 40, 40});
+    ui.text(items[i]->name(), x + 52, y + 12, {.size = 15, .weight = FontWeight::Medium});
+    ui.text(ui.explain(items[i]->description()), x + 52, y + 32, {.size = 13, .color = muted});
+  }
+  ui.endScroll();
 }
 
 // ───────────────────────── 旅人手記 ─────────────────────────
@@ -258,7 +290,7 @@ void DeathScreen::draw(Ui& ui) {
   Level* level = game_.level();
   if (!level) return close();
   age_ += ui.dt();
-  constexpr const char* kCauses[] = {"被擊倒了", "被擊倒了", "被箭射中", "從高處摔落", "在水裡喘不過氣", "碰到了岩漿", "餓到走不動", "被爆竹炸飛", "在光裡散去", "被霧魅奪走了溫度", "被岩蟹夾傷", "被燐火灼傷", "被山豬撞倒", "被黑熊擊倒", "落入世界的縫隙"};
+  constexpr const char* kCauses[] = {"被擊倒了", "被擊倒了", "被箭射中", "從高處摔落", "在水裡喘不過氣", "碰到了岩漿", "餓到走不動", "被爆竹炸飛", "在光裡散去", "被霧魅奪走了溫度", "被岩蟹夾傷", "被燐火灼傷", "被山豬撞倒", "被黑熊擊倒", "中了機關的箭", "落入世界的縫隙"};
   UiRenderer& d = ui.draw();
   const double cx = d.width() / 2, cy = d.height() / 2 - 60, a = smooth(.3, 1.4, age_);
   d.fill(d.screen(), Color(.25, .03, .02, .3 * a));
@@ -291,7 +323,7 @@ void MessageScreen::draw(Ui& ui) {
 }
 
 void drawLoading(Ui& ui, const Level& level, int radius) {
-  constexpr const char* kTips[] = {"霧魅怕光。手裡拿著竹火把，牠們就不敢靠近。", "把地瓜放進陶窯，烤過之後更能填飽肚子。", "找不到煤層也沒關係，原木放進陶窯會燒成木炭。", "割草會得到草纖維，可以搓成繩、織成布。", "藍鵲有時會掉下羽毛，那是做竹箭的好材料。", "點亮燈塔後，附近的夜晚就安全了。", "蹲下（{crouch}）走在邊緣，不會掉下去。", "合成時按住 Shift 點配方，會一次把材料全部鋪上。", "覺得哪個按鍵不順手，可以在設定裡換掉。", "拿著地瓜接近梅花鹿，牠會慢慢信任你。", "樟樹葉裡偶爾藏著愛玉子。", "岩蟹對腳步聲很敏感，蹲著走就不會吵醒牠。", "在溫泉裡泡一會兒，傷口會好得比較快。"};
+  constexpr const char* kTips[] = {"霧魅怕光。手裡拿著竹火把，牠們就不敢靠近。", "按{swap_hands}把火把換到副手，另一隻手就能空出來挖礦。", "把地瓜放進陶窯，烤過之後更能填飽肚子。", "找不到煤層也沒關係，原木放進陶窯會燒成木炭。", "割草會得到草纖維，可以搓成繩、織成布。", "藍鵲有時會掉下羽毛，那是做竹箭的好材料。", "點亮燈塔後，附近的夜晚就安全了。", "蹲下（{crouch}）走在邊緣，不會掉下去。", "合成時按住 Shift 點配方，會一次把材料全部鋪上。", "地底的紅色礦脈是硃砂，撒在地上就能把訊號傳到遠處。", "在鐵門前後各放一塊壓力板，走過去門就會自己打開。", "機關怎麼接？操作說明裡有一頁專門介紹。", "覺得哪個按鍵不順手，可以在設定裡換掉。", "拿著地瓜接近梅花鹿，牠會慢慢信任你。", "樟樹葉裡偶爾藏著愛玉子。", "岩蟹對腳步聲很敏感，蹲著走就不會吵醒牠。", "在溫泉裡泡一會兒，傷口會好得比較快。"};
   UiRenderer& d = ui.draw();
   d.gradient(d.screen(), Color(0x12393b), Color(0x071a1c));
   const double cx = d.width() / 2, cy = d.height() / 2, done = level.loading(radius);

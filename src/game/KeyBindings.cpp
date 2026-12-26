@@ -151,6 +151,7 @@ const std::vector<KeyBindings::Info>& KeyBindings::actions() {
       {Use, Act, "use", "放置、使用", {MouseButton::Right, Key::F}},
       {Pick, Act, "pick", "選取指著的方塊", {MouseButton::Middle, Key::G}},
       {Drop, Act, "drop", "丟出物品", {Key::Q}},
+      {SwapHands, Act, "swap_hands", "和副手交換", {Key::X}},
       {LookUp, Look, "look_up", "往上看", {Key::Up}},
       {LookDown, Look, "look_down", "往下看", {Key::Down}},
       {LookLeft, Look, "look_left", "往左看", {Key::Left}},

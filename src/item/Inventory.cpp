@@ -73,8 +73,9 @@ void Inventory::sort(int first, int last) {
   for (int i = first; i < last; i++)
     if ((*this)[i]) all.push_back(std::exchange((*this)[i], ItemStack{}));
   auto rank = [](const ItemStack& s) {
-    constexpr int kOrder[] = {3, 4, 2, 0, 1, 5};  // 工具、食物、設施優先
-    return std::pair(kOrder[static_cast<int>(s.item->category())], s.item->index());
+    using enum ItemCategory;
+    constexpr std::array kOrder{Tool, Food, Utility, Signal, Nature, Build, Material};  // 常用的排前面
+    return std::pair(std::ranges::find(kOrder, s.item->category()) - kOrder.begin(), s.item->index());
   };
   std::stable_sort(all.begin(), all.end(), [&](const ItemStack& a, const ItemStack& b) { return rank(a) < rank(b); });
   for (const ItemStack& s : all) add(s, first, last);

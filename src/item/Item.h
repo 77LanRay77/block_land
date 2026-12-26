@@ -15,7 +15,7 @@ class Level;
 class Player;
 class Item;
 
-enum class ItemCategory : u8 { Nature, Build, Utility, Tool, Food, Material };
+enum class ItemCategory : u8 { Nature, Build, Utility, Signal, Tool, Food, Material };
 
 // 同一格裡的一疊物品
 struct ItemStack {
@@ -49,6 +49,13 @@ struct ItemUse {
   std::optional<RayHit> target;  // 準心指著的方塊
 };
 
+// 從發射器射出去
+struct ItemLaunch {
+  Level& level;
+  BlockPos front;         // 發射口前面那一格
+  Vec3 mouth, direction;  // 發射口的位置與朝向
+};
+
 class Item {
  public:
   explicit Item(ItemInfo info) : info_(std::move(info)) {}
@@ -78,6 +85,8 @@ class Item {
   virtual bool aimsAtFluids() const { return false; }
   // 按下（或按住）右鍵；回傳是否有動作
   virtual bool use(const ItemUse&) const { return false; }
+  // 從發射器射出去時做些什麼；回傳 false 就只是把東西丟出來
+  virtual bool launch(const ItemLaunch&) const { return false; }
 
  private:
   friend class ItemRegistry;

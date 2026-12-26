@@ -1,5 +1,7 @@
 #include "world/ChunkMesher.h"
 
+#include "world/Signal.h"
+
 namespace fy {
 
 namespace {
@@ -207,6 +209,22 @@ void ChunkMesher::fence(int i, int x, int y, int z, BlockId id) {
   }
 }
 
+// 硃砂線：中央一個結，往相連的方向各伸出一條；顏色隨強度由暗轉亮
+void ChunkMesher::wire(int i, int x, int y, int z, BlockId id) {
+  const int layer = t_.textures[id][0], glow = t_.glow[id];
+  const double k = (t_.wire[id] - 1) / 15.0;
+  const int tint = roundInt((.3 + k * .7) * 31) | roundInt((.25 + k * .75) * 63) << 5 | roundInt((.25 + k * .5) * 31) << 11;
+  const WireShape shape = wireShape(t_, [&](int dx, int dy, int dz) { return bl_[i + dx + dz * width_ + dy * area_]; });
+  auto strip = [&](float x0, float y0, float z0, float x1, float y1, float z1) { box(streams_[0], i, x, y, z, plainBox(x0, y0, z0, x1, y1, z1, layer), glow, tint, false); };
+  strip(6, 0, 6, 10, 1, 10);
+  constexpr float arms[4][4] = {{10, 7, 16, 9}, {0, 7, 6, 9}, {7, 10, 9, 16}, {7, 0, 9, 6}};
+  constexpr float walls[4][4] = {{15, 7, 16, 9}, {0, 7, 1, 9}, {7, 15, 9, 16}, {7, 0, 9, 1}};
+  for (int d = 0; d < 4; d++) {
+    if (shape.sides >> d & 1) strip(arms[d][0], 0, arms[d][1], arms[d][2], 1, arms[d][3]);
+    if (shape.climbs >> d & 1) strip(walls[d][0], 1, walls[d][1], walls[d][2], 16, walls[d][3]);
+  }
+}
+
 void ChunkMesher::blockMesh(int i, int x, int y, int z, BlockId id, const MeshRegion& r) {
   const int column = z << 4 | x, wx = r.worldX + x, wz = r.worldZ + z;
   const int tint = t_.tint[id] == Tint::Grass ? r.grassTint[column] : t_.tint[id] == Tint::Foliage ? r.foliageTint[column] : kWhite;
@@ -221,7 +239,7 @@ void ChunkMesher::blockMesh(int i, int x, int y, int z, BlockId id, const MeshRe
         return h;
       };
       // 天然地表的頂面隨機旋轉，避免看出重複；耕地與沙紋有方向性，不旋轉
-      const bool spin = id < 25 && id != block::farmland && id != block::farmlandWet && id != block::sand && id != block::blacksand;
+      const bool spin = id <= block::cinnabarOre && id != block::farmland && id != block::farmlandWet && id != block::sand && id != block::blacksand;
       for (int f = 0; f < 6; f++) {
         if (t_.opaque[bl_[i + dn_[f]]]) continue;
         const int rotation = (f == 2 || f == 3) && spin ? static_cast<int>(hash() & 3) : 0;
@@ -275,6 +293,7 @@ void ChunkMesher::blockMesh(int i, int x, int y, int z, BlockId id, const MeshRe
       break;
     }
     case RenderType::Fence: fence(i, x, y, z, id); break;
+    case RenderType::Wire: wire(i, x, y, z, id); break;
   }
 }
 

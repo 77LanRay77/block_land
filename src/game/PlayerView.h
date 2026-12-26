@@ -1,6 +1,7 @@
 // 方嶼 — 玩家的視角：鏡頭晃動、第一人稱的手，以及第三人稱的旅人
 #pragma once
 
+#include <array>
 #include <optional>
 
 #include "entity/EntityPainter.h"
@@ -10,6 +11,7 @@ namespace fy {
 class Level;
 class Item;
 class Player;
+enum class Hand : u8;
 
 class PlayerView {
  public:
@@ -30,7 +32,8 @@ class PlayerView {
 
  private:
   // 手上拿著釣竿時，回傳竿尖相對於鏡頭的位置
-  std::optional<Vec3> drawHand(const Level& level, const Options& o, BoxBatch& batch, Frame& frame) const;
+  std::optional<Vec3> drawHands(const Level& level, const Options& o, BoxBatch& batch, Frame& frame) const;
+  std::optional<Vec3> drawHand(const Level& level, Hand hand, const Options& o, BoxBatch& batch, Frame& frame) const;
   std::optional<Vec3> drawTraveler(const Level& level, EntityPainter& painter, BoxBatch& batch) const;
   void drawFishingLine(const Level& level, EntityPainter& painter, const Vec3& tip) const;
   Pose travelerPose(const Player& player) const;
@@ -42,8 +45,11 @@ class PlayerView {
   double fallSpeed_ = 0;
   double lagYaw_ = 0, lagPitch_ = 0;  // 手比視線慢一點點跟上
   double bodyYaw_ = 0, stride_ = 0;
-  double raise_ = 1;                 // 換手持物時從下方舉起
-  const Item* shown_ = nullptr;
+  struct Holding {
+    const Item* item = nullptr;
+    double raise = 1;                // 換手持物時從下方舉起
+  };
+  std::array<Holding, 2> holding_;   // 主手與副手
   double time_ = 0;
   bool started_ = false;
 };

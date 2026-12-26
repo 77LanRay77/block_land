@@ -263,6 +263,7 @@ void addTerrainPainters(PainterBook& book) {
   book["copper_ore"] = ore({0xa4552f, 0xc9713f, 0xe39257, 0x7fc4a4});
   book["iron_ore"] = ore({0x8d6a5a, 0xb28d77, 0xd2b29b, 0xefd9c6});
   book["sulfur_ore"] = ore({0xb39a1e, 0xd8bf2f, 0xf0dc55, 0xfff5a0});
+  book["cinnabar_ore"] = ore({0x8c1f15, 0xc4331f, 0xec5f3a, 0xffb893}, 1.05);
   book["jade_ore"] = ore({0x1f7a58, 0x36a378, 0x66c99c, 0xc4f2da}, .95);
   book["dawn_ore"] = ore({0xe2734f, 0xff9d62, 0xffc987, 0xfff1c9}, .9, true);
 }

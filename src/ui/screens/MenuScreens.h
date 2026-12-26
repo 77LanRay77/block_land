@@ -40,6 +40,12 @@ class HelpScreen : public Screen {
  public:
   using Screen::Screen;
   void draw(Ui& ui) override;
+
+ private:
+  void drawControls(Ui& ui, Rect area);
+  void drawMachines(Ui& ui, Rect area);
+
+  int tab_ = 0;
 };
 
 class JournalScreen : public Screen {

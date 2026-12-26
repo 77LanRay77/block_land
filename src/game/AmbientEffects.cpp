@@ -3,6 +3,7 @@
 #include "entity/Player.h"
 #include "game/Level.h"
 #include "world/BlockTypes.h"
+#include "world/SignalBlocks.h"
 
 namespace fy {
 
@@ -50,6 +51,18 @@ void AmbientEffects::flame(const Vec3& at, bool smoke) {
   add(std::move(s));
 }
 
+void AmbientEffects::spark(const Vec3& at) {
+  Random& r = random();
+  Particle q;
+  q.pos = at + Vec3{r.range(-.12, .12), r.range(-.02, .06), r.range(-.12, .12)};
+  q.velocity = {r.range(-.12, .12), r.range(.15, .5), r.range(-.12, .12)};
+  q.life = r.range(.4, .9);
+  q.size = r.range(.018, .032);
+  q.color = {1, .24, .1, .9};
+  q.emission = 2;
+  add(std::move(q));
+}
+
 void AmbientEffects::emitFrom(BlockPos p, BlockId id) {
   Random& r = random();
   const World& w = level_.world();
@@ -58,6 +71,15 @@ void AmbientEffects::emitFrom(BlockPos p, BlockId id) {
   const bool openAbove = w.get(p.up()) == block::air;
 
   if (const auto at = b.flamePosition()) return flame(corner + *at, r.chance(.3));
+  if (const auto* wire = dynamic_cast<const WireBlock*>(&b)) {  // 訊號越強，火星越多
+    if (r.chance(wire->strength() / 40.0)) spark(corner + Vec3{.5, .08, .5});
+    return;
+  }
+  if (const auto* torch = dynamic_cast<const SignalTorchBlock*>(&b)) {
+    const BlockBox& tip = b.props().boxes.back();
+    if (torch->lit() && r.chance(.5)) spark(corner + Vec3{(tip.x0 + tip.x1) / 32, tip.y1 / 16, (tip.z0 + tip.z1) / 32});
+    return;
+  }
   if (const auto* kiln = dynamic_cast<const KilnBlock*>(&b); kiln && kiln->lit()) {
     const int d = static_cast<int>(kiln->facing());
     const double side = r.range(-.2, .2);

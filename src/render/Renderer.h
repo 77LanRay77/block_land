@@ -24,11 +24,12 @@ struct RenderSettings {
   double brightness = .5;     // 暗處亮度
 };
 
-// 掉落在地上或拿在手上的方塊
+// 掉落在地上、拿在手上或被活塞推著走的方塊
 struct BlockModel {
   BlockId block = 0;
   Mat4 transform;  // 相對相機
   double sky = 1, light = 0;
+  std::optional<BlockPos> cell = {};  // 屬於世界裡的哪一格；有的話，明暗會和那裡的地形一致
 };
 
 struct CrackOverlay {

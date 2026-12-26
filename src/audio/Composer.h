@@ -10,7 +10,7 @@
 namespace fy {
 
 struct NoteEvent {
-  SoundBank::Instrument instrument;
+  Instrument instrument;
   int note;
   double volume, pan, delay;
 };
@@ -41,7 +41,7 @@ class Composer {
   double step();    // 演奏目前這一拍，回傳到下一拍的秒數
   void compose();   // 寫一首新的
   Motif makeMotif(double density);
-  void play(SoundBank::Instrument i, int note, double volume, double pan, double delay = 0);
+  void play(Instrument i, int note, double volume, double pan, double delay = 0);
 
   Random random_;
   MusicMood mood_ = MusicMood::Silent, next_ = MusicMood::Silent;

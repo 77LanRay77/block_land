@@ -55,6 +55,11 @@ void LevelView::render(Level& level, const Options& o, const Window& window) {
 
   EntityPainter painter(boxes_, f);
   level.entities().draw(painter);
+  for (const Slide& s : level.world().slides()) {  // 活塞推動中的方塊
+    const Vec3 at = s.to.center() - normalOf(s.face) * (1 - level.world().progressOf(s));
+    const int to = level.world().light(s.to), from = level.world().light(step(s.to, oppositeFace(s.face)));
+    painter.block(s.shown, at, 0, 1, {std::max(to >> 4, from >> 4) / 15.0, std::max(to & 15, from & 15) / 15.0}, s.to);
+  }
   if (!o.camera) {
     player_.draw(level, o.player, painter, boxes_, f);
     if (o.showTarget && level.player().alive()) addTarget(level);

@@ -65,14 +65,14 @@ std::optional<Vec3> Animal::homeIfFar() const {
 }
 
 bool Animal::wantsPlayerFood() const {
-  const ItemStack& held = player().held();
-  if (playerDistance() > 9 || !player().alive() || !held) return false;
+  if (playerDistance() > 9 || !player().alive()) return false;
   const auto& diet = spec().diet;
-  return std::find(diet.begin(), diet.end(), held.item->key()) != diet.end();
+  auto tasty = [&](const ItemStack& s) { return s && std::find(diet.begin(), diet.end(), s.item->key()) != diet.end(); };
+  return tasty(player().held()) || tasty(player().held(Hand::Off));
 }
 
 bool Animal::onUse(Player& p) {
-  if (!p.held() || !feed(p.held().item->key())) return false;
+  if (!p.inUse() || !feed(p.inUse().item->key())) return false;
   p.consumeHeld();
   return true;
 }
